@@ -5,7 +5,11 @@
 </p>
 
 <p align="center">
-  <a href="#install">Install</a> ·
+  <a href="https://github.com/aekam27/orbit-notch/releases/download/v3.8/Orbit-Notch-3.8-arm64.dmg"><img src="docs/images/download.svg" width="276" height="62" alt="Download Orbit Notch 3.8 for Mac, Apple silicon DMG"></a>
+</p>
+
+<p align="center">
+  <a href="#install">Installation</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="GUIDE.md">User guide</a> ·
   <a href="#permissions-and-privacy">Permissions</a> ·
@@ -27,24 +31,13 @@ In full screen, the player stays hidden until you hover. Brief alerts and screen
 
 **Orbit 3.8 · Build 16** runs on Apple silicon Macs with macOS 14.2 or later. On a display without a notch, it uses the center of the top edge.
 
-Orbit ships as source code. Build it on your Mac with Apple’s current Command Line Tools. The build signs the app locally and uses no third-party packages.
+1. [Download the DMG](https://github.com/aekam27/orbit-notch/releases/download/v3.8/Orbit-Notch-3.8-arm64.dmg) and open it. You don’t need Xcode or Terminal to install.
+2. Drag **Orbit Notch** to **Applications** and eject the disk image.
+3. Open **Orbit Notch** from Applications. Hover at the top center of your display and click **…** to see the menu. Orbit has no Dock icon.
 
-**1. Set up the tools.** If you already have a current version of Xcode or the Command Line Tools, skip to step 2. Otherwise, open Terminal, run this command, and finish the installer before continuing.
+> **First launch** · This release is ad hoc signed and lacks Apple notarization. macOS may block the first launch. If you trust the source and have verified the download, [Apple’s guide](https://support.apple.com/en-us/102445) explains when **System Settings → Privacy & Security → Open Anyway** is available. Never override a malware or damaged-app warning.
 
-```sh
-xcode-select --install
-```
-
-**2. Build the app.** In Terminal, run the following from a folder where you want to keep the source. The commands run the checks, build and verify the app, then select it in Finder.
-
-```sh
-git clone https://github.com/aekam27/orbit-notch.git &&
-cd orbit-notch &&
-./build.sh &&
-open -R "build/Orbit Notch.app"
-```
-
-**3. Move it to Applications.** Drag **Orbit Notch.app** into **Applications**, then double-click it there. Orbit has no Dock icon. Hover at the top center of your display and click **…** to open the menu.
+[Release notes and SHA-256 checksum](https://github.com/aekam27/orbit-notch/releases/tag/v3.8) · [Build from source](#build-from-source)
 
 - **Try it immediately.** Choose **Preview Animations → Play All** to see the effects without starting a song or plugging in a charger.
 - **Start at sign-in.** Choose **Open at Login**. If the menu says **Allow in Login Items…**, select it and approve Orbit in System Settings.
@@ -99,19 +92,24 @@ With nothing active, Orbit leaves the normal cutout visible. Move your pointer a
 <details>
 <summary>How do I update or uninstall?</summary>
 
-To update, choose **Quit Orbit**, then run these commands from the original `orbit-notch` folder. The build protects existing app bundles. Use a fresh output folder each time, such as `build-2` and then `build-3`.
-
-```sh
-git pull --ff-only &&
-./build.sh build-2 &&
-open -R "build-2/Orbit Notch.app"
-```
-
-Replace the copy in Applications and open it again. macOS may ask for permissions again after a rebuild.
+To update, choose **Quit Orbit**, open the DMG from the [latest release](https://github.com/aekam27/orbit-notch/releases/latest), and replace the copy in Applications. Eject the disk image and reopen Orbit. macOS may ask for permissions again.
 
 To uninstall, turn off **Open at Login**, choose **Quit Orbit**, and move **Orbit Notch.app** from Applications to the Trash. Quitting clears the shelf and leaves the original files in place.
 
 </details>
+
+## Build from source
+
+For a local build, use Apple’s current Command Line Tools. If needed, run `xcode-select --install` and finish the installer first. Orbit uses no third-party packages.
+
+```sh
+git clone https://github.com/aekam27/orbit-notch.git &&
+cd orbit-notch &&
+./build.sh &&
+open -R "build/Orbit Notch.app"
+```
+
+The build runs checks and signs the app locally. Finder selects the finished app. Drag it to Applications and open it there. To rebuild, use a fresh output folder such as `./build.sh build-2`.
 
 ## Inside Orbit
 

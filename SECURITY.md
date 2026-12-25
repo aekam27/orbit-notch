@@ -1,6 +1,6 @@
 # Orbit 3.8 security and privacy
 
-**Build 16 is a personal Mac build.** It runs as the signed-in user, outside App Sandbox. The app is signed locally with Hardened Runtime. Ad hoc signing provides no verified publisher identity. The app has no notarization ticket. A successful signature check confirms integrity against that signature and cannot establish that the signer is trustworthy. [Apple code signing guidance](https://developer.apple.com/library/archive/technotes/tn2206/_index.html)
+**Build 16 uses an ad hoc signature.** It runs as the signed-in user, outside App Sandbox. The app is signed locally with Hardened Runtime. Ad hoc signing provides no verified publisher identity. The [release DMG](https://github.com/aekam27/orbit-notch/releases/tag/v3.8) contains this same app. Neither has a notarization ticket. The published SHA-256 lets you compare your download with the release asset. A successful signature check confirms integrity against that signature and cannot establish that the signer is trustworthy. [Apple code signing guidance](https://developer.apple.com/library/archive/technotes/tn2206/_index.html)
 
 ## What changed during the review
 

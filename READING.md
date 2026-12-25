@@ -26,7 +26,7 @@ Right-click the notch and choose **Preview Animations → Login**. Watch the two
 
 ### Make your first change in a copy
 
-1. Follow the [installation instructions](README.md#install) to get a working copy. In Terminal, open the `orbit-notch` folder and run `./build.sh --check` once before editing.
+1. Follow the [source build instructions](README.md#build-from-source) to get a working copy. In Terminal, open the `orbit-notch` folder and run `./build.sh --check` once before editing.
 2. Open `Sources/DisplayMotion.swift`. Find `let blue = Ink(hex: 0x56caff)`. Try `0x9f89ff` for a violet left trail. Leave the mint color and timing alone.
 3. Run `./build.sh --check` again. Find the mirrored-path check in `Checks/main.swift` and the wake-order tests in `Checks/DisplayChecks.swift`. The tests check behavior and geometry. You judge the color.
 4. To preview your edit, run `./build.sh preview-1`. Quit the installed Orbit from its menu, open `preview-1/Orbit Notch.app` in Finder, and choose **Preview Animations → Login**. Leave **Open at Login** unchanged. When finished, quit the preview and reopen Orbit Notch from Applications. Use a fresh build folder for the next experiment.
