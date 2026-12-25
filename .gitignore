@@ -1,0 +1,19 @@
+# Local Swift builds and generated bundles
+/.build/
+/build/
+/build-*/
+*.app/
+*.dSYM/
+DerivedData/
+
+# macOS and Xcode user settings
+.DS_Store
+xcuserdata/
+
+# Local configuration and signing credentials
+.env
+.env.*
+*.p12
+*.p8
+*.mobileprovision
+*.provisionprofile

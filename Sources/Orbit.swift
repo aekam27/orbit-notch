@@ -1,0 +1,978 @@
+import AppKit
+
+/// Main-thread coordinator. System events update the model, desired chooses the visible face,
+/// and refresh reconciles presentation, metering and the optional track clock.
+final class Orbit: NSObject {
+    let ui: Interface
+    let panel: NotchPanel
+    let surface: Surface
+    let audio: AudioMonitor
+    private let meter = MusicMeter()
+    private let song = SongClock()
+    private let monitoring: Bool
+    var commitSeek: (SongPosition) -> Void = { _ in }
+    private let displays = DisplayMonitor()
+    private var desktop = DesktopArrival()
+    private var arrival: DispatchWorkItem?
+    private var lockCheck: Timer?
+    private var lastOpening = -Double.infinity
+    private let spaces = SpaceObserver()
+    private(set) var fullScreen = false
+    private let edge = EdgeHover()
+    private var edgeInside: Bool {
+        let n = ui.notch
+        let cursor = pointerLocation()
+        return abs(cursor.x - n.center) <= n.cutout * 0.5 + 9 && cursor.y >= n.top - n.depth - 4
+            && cursor.y <= n.top
+    }
+    // The camera hover strip includes the topmost screen coordinate. CGRect
+    // contains excludes maxY, which made a pointer at the top reopen the
+    // player repeatedly after the auto-collapse timer decided it had left.
+    private var pointerInsidePanel: Bool {
+        let box = panel.frame
+        let p = pointerLocation()
+        return (box.minX...box.maxX).contains(p.x) && (box.minY...box.maxY).contains(p.y)
+    }
+    var screenEffect: ((DisplayCue) -> Bool)?
+    var pointerLocation: () -> Point = { NSEvent.mouseLocation }
+    private let power = PowerMonitor()
+    private var ports = ChargingPorts()
+    let effects = ScreenOverlay()
+
+    var lightningEffect: ((ChargingPort, Bool) -> TimeInterval?)?
+    private var powerCard: DispatchWorkItem?
+
+    private var batterySteps = BatterySteps()
+    private var pendingBattery = false
+    private(set) var isOpen = false
+    private var showingMenu = false
+    private var pauseGrace: DispatchWorkItem?
+    private let presentation: PanelPresentation
+    private var suppressHover = false
+    private var closeAfter = Date.distantPast
+    private var event: Flash?
+    private var expiration: DispatchWorkItem?
+    private var noticeEnd: DispatchWorkItem?
+    private var hoverWork: DispatchWorkItem?
+    private var pointer: Timer?
+    private var tick: Timer?
+
+    private let accessories = Accessories()
+    private let tasks = TaskSignals()
+    private var previewJobs = [DispatchWorkItem]()
+    private var previewing = false
+
+    // MARK: - External activity
+    func observeActivities() {
+        observeDisplays()
+        accessories.signal = { [weak self] name, icon, connected in
+            DispatchQueue.main.async {
+                guard let self, Option.bluetooth.enabled else { return }
+                self.flash(.link(name, icon, connected), seconds: 2.9)
+            }
+        }
+        tasks.status = { [weak self] status in
+            guard let self, Option.codex.enabled else { return }
+            self.ui.coding = status == .working
+            if status == .working {
+                if !self.isOpen && self.event == nil && self.desired != .coding {
+                    self.flash(.previewWork, seconds: 1.75)
+                } else {
+                    self.refresh()
+                }
+            } else {
+                self.flash(.task(status == .done), seconds: 2.55)
+            }
+        }
+        if Option.codex.enabled { tasks.start() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            if Option.bluetooth.enabled { self?.accessories.start() }
+        }
+    }
+
+    // MARK: - Preview scheduling
+    enum Demo: Equatable {
+        case notch(Flash)
+        case screen(DisplayCue)
+    }
+    static let scenes: [(String, Demo, Double)] =
+        [
+            ("Now Playing", .notch(.previewTrack), 3.3),
+            ("Charger In", .notch(.previewPower(true)), 2.45),
+            ("Charger Out", .notch(.previewPower(false)), 2.45),
+            ("Bluetooth Connected", .notch(.link("AirPods Pro", "airpodspro", true)), 2.55),
+            ("Bluetooth Disconnected", .notch(.link("AirPods Pro", "airpodspro", false)), 2.35),
+            ("Codex Working", .notch(.previewWork), 2.7),
+            ("Codex Done", .notch(.task(true)), 2.15),
+            ("Battery Alert", .notch(.reserve(20)), 3.6),
+        ] + DisplayCue.allCases.map { ($0.title, Demo.screen($0), $0.duration + 0.42) }
+
+    func playPreview(index: Int) {
+        let all = Self.scenes
+        guard !desktop.blocked else { return }
+        let list: [(String, Demo, Double)]
+        switch index {
+        case -2:
+            list = all.filter {
+                if case .notch(.previewPower) = $0.1 { return true }
+                return false
+            }
+        case -1: list = all
+        default:
+            guard all.indices.contains(index) else { return }
+            list = [all[index]]
+        }
+        stopPreview()
+        if isOpen { fold(manual: true) }
+        expiration?.cancel()
+        powerCard?.cancel()
+        powerCard = nil
+        event = nil
+        refresh()
+        previewing = true
+        var delay = 0.0
+        for (_, sample, duration) in list {
+            let job = DispatchWorkItem { [weak self] in
+                guard let self, self.previewing else { return }
+                switch sample {
+                case .notch(.previewPower(let connected)):
+                    self.presentPower(connected: connected, preview: true)
+                case .notch(let flash):
+                    self.event = flash
+                    self.ui.activityStart = Date()
+                    self.refresh()
+                case .screen(let cue):
+                    self.event = nil
+                    self.refresh()
+                    self.playDisplay(cue)
+                }
+            }
+            previewJobs.append(job)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: job)
+            delay += duration
+        }
+        let end = DispatchWorkItem { [weak self] in
+            self?.stopPreview()
+            self?.refresh()
+            self?.showPendingBattery()
+        }
+        previewJobs.append(end)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: end)
+    }
+
+    private func stopPreview() {
+        guard previewing else { return }
+        previewing = false
+        powerCard?.cancel()
+        powerCard = nil
+        effects.stop()
+        for job in previewJobs { job.cancel() }
+        previewJobs.removeAll()
+        event = nil
+    }
+
+    // MARK: - Setup and teardown
+    init(notch: Notch, monitor: Bool = true) {
+        monitoring = monitor
+        audio = AudioMonitor(monitor: monitor)
+        ui = Interface(notch)
+        let minutes = UserDefaults.standard.integer(forKey: "focusMinutes")
+        if (1...90).contains(minutes) { ui.clock = FocusClock(minutes: minutes) }
+        ui.power = .read()
+        _ = batterySteps.sample(ui.power)
+        if monitoring { ports.observe(plugged: ui.power.plugged) }
+        ui.audio = audio.level
+        ui.player = audio.player
+        ui.reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let frame = notch.frame(for: Face.idle.size(notch))
+        panel = NotchPanel(rect: frame)
+        surface = Surface(ui, frame: Box(origin: .zero, size: frame.size))
+        presentation = PanelPresentation(panel: panel, surface: surface)
+        super.init()
+        presentation.collapsed = { [weak self] in
+            guard let self, !self.pointerInsidePanel else { return }
+            self.suppressHover = false
+        }
+        surface.orbit = self
+        if monitor {
+            song.update = { [weak self] reading in
+                self?.ui.timeline = reading
+                self?.surface.needsDisplay = true
+            }
+            song.problem = { [weak self] text in self?.message(text) }
+            commitSeek = { [weak self] target in self?.song.commit(target) }
+        }
+        panel.contentView = surface
+        if monitor { power.changed = { [weak self] in self?.batteryChanged($0) } }
+        audio.volumeChanged = { [weak self] value in
+            guard let self else { return }
+            self.ui.audio = value
+            if self.isOpen { self.surface.needsDisplay = true }
+        }
+        audio.playerChanged = { [weak self] value in
+            self?.applyPlayer(value)
+        }
+        surface.samplePlayback = { [weak meter] in meter?.displayFrame() }
+        meter.changed = { [weak self] bands in self?.surface.showLevels(bands) }
+        meter.sampled = { [weak self] bands, time in
+            guard let self else { return }
+            self.ui.history.push(bands, at: time)
+            if self.ui.awaitingLevels {
+                self.ui.awaitingLevels = false
+                self.ui.bands = bands
+                self.surface.syncOrnament()
+                self.surface.needsDisplay = true
+            }
+        }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(screenChanged),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.willSleepNotification] {
+            center.addObserver(self, selector: #selector(sleepMeter), name: name, object: nil)
+        }
+        for name in [NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification] {
+            center.addObserver(self, selector: #selector(wakeMeter), name: name, object: nil)
+        }
+        center.addObserver(
+            self, selector: #selector(spaceChanged), name: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil)
+        center.addObserver(
+            self, selector: #selector(screenChanged),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        if monitor {
+            if !ui.reducedMotion { Prism.warmUp() }
+            screenEffect = { [weak self] cue in
+                guard let self else { return false }
+                return self.effects.play(cue, notch: self.ui.notch)
+            }
+            effects.didFinish = { [weak self] in self?.scheduleArrival() }
+            lightningEffect = { [weak self] port, connected in
+                guard let self else { return nil }
+                return self.effects.play(port, notch: self.ui.notch, connected: connected)
+            }
+            spaces.changed = { [weak self] flag in self?.setFullScreen(flag) }
+            center.addObserver(
+                self, selector: #selector(focusChanged), name: NSWorkspace.didActivateApplicationNotification,
+                object: nil)
+            checkSpace()
+        }
+        refresh(animated: false)
+    }
+    deinit {
+        arrival?.cancel()
+        lockCheck?.invalidate()
+        edge.stop()
+        DistributedNotificationCenter.default().removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        NotificationCenter.default.removeObserver(self)
+        for timer in [pointer, tick] { timer?.invalidate() }
+    }
+    func show(expanded: Bool = true) {
+        if !monitoring { presentation.normalAlpha = panel.alphaValue }
+        panel.reveal()
+        if expanded && !fullScreen { expand(grace: 3) }
+    }
+    @objc private func sleepMeter() {
+        desktop.sleep()
+        audio.setBlocked(true)
+        stopLockCheck()
+        pauseDisplayFeedback()
+        song.follow(nil)
+        if case .reserve = event, !previewing { pendingBattery = true }
+        meter.follow(nil)
+    }
+    @objc private func wakeMeter() {
+        desktop.wake()
+        if monitoring && (desktop.locked || Self.lockedSession == true) { leftDesktop() }
+        audio.setBlocked(desktop.blocked)
+        screenChanged()
+        scheduleCloseCheck()
+        showPendingBattery()
+    }
+    @objc private func spaceChanged() {
+        // The cutout is part of the display, so a desktop swap doesn't require a
+        // layout reset, an order-front operation or a fresh music subscription.
+        panel.checkAttachment()
+        checkSpace()
+    }
+    @objc private func screenChanged() {
+        ui.reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        syncDisplayMonitor()
+        if monitoring && !ui.reducedMotion { Prism.warmUp() }
+        guard let current = Notch.current else {
+            effects.stop()
+            meter.follow(nil)
+            panel.orderOut(nil)
+            return
+        }
+        if current != ui.notch || ui.reducedMotion { effects.stop() }
+        ui.notch = current
+        checkSpace()
+        batteryChanged(.read())
+        audio.refreshPlaying()
+        refresh(animated: false)
+        timerTick()
+        panel.reveal()
+    }
+    // MARK: - Power transitions and deferred alerts
+    private func presentPower(connected: Bool, preview: Bool) {
+        powerCard?.cancel()
+        powerCard = nil
+        if event?.powerDetails == true {
+            expiration?.cancel()
+            event = nil
+            refresh(animated: false)
+        }
+        let port = preview ? ports.selected : ports.path(connected: connected)
+        let delay =
+            desktop.blocked || ui.reducedMotion || port == .disabled ? nil : lightningEffect?(port, connected)
+        let reveal: () -> Void = { [weak self] in
+            guard let self else { return }
+            self.powerCard = nil
+            guard !self.desktop.blocked, self.previewing == preview else { return }
+            if preview {
+                self.event = .previewPower(connected)
+                self.ui.activityStart = Date()
+                self.refresh()
+            } else if self.ui.power.plugged == connected && Option.charging.enabled {
+                self.flash(.power, seconds: 2.4)
+            }
+        }
+        if let delay, delay > 0 {
+            let card = DispatchWorkItem(block: reveal)
+            powerCard = card
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: card)
+        } else {
+            reveal()
+        }
+    }
+
+    func batteryChanged(_ next: Battery) {
+        let before = ui.power
+        ui.power = next
+        let crossed = batterySteps.sample(next)
+        if next.present && monitoring && (before.plugged != next.plugged || !before.present) {
+            ports.observe(plugged: next.plugged)
+        }
+        if next.plugged || next.charging || !Option.batterySteps.enabled {
+            pendingBattery = false
+            if case .reserve = event, !previewing {
+                expiration?.cancel()
+                event = nil
+                refresh()
+            }
+        } else if crossed != nil {
+            pendingBattery = true
+        }
+        if Option.charging.enabled && next.present && before.present {
+            if next.plugged != before.plugged {
+                stopPreview()
+                presentPower(connected: next.plugged, preview: false)
+            } else if next.level == 100 && before.level != 100 && powerCard == nil {
+                flash(.power, seconds: 2.4)
+            }
+        }
+        showPendingBattery()
+        surface.needsDisplay = true
+    }
+    private func showPendingBattery() {
+        guard pendingBattery, !desktop.blocked, !isOpen, !showingMenu, !previewing,
+            event == nil, ui.power.present, !ui.power.plugged
+        else { return }
+        pendingBattery = false
+        guard Option.batterySteps.enabled && ui.power.level <= 40 else { return }
+        flash(.reserve(ui.power.level), seconds: ui.power.level <= 20 ? 6 : 4.3)
+    }
+
+    // MARK: - Player and face selection
+    func applyPlayer(_ value: Player?) {
+        let wasPlaying = ui.player?.music == true && ui.player?.playing == true
+        if value?.music != true || value?.playing == true {
+            pauseGrace?.cancel()
+            pauseGrace = nil
+        } else if wasPlaying && !isOpen && surface.face == .playing {
+            // Keep the compact sleeve in place during a quick double toggle.
+            let release = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.pauseGrace = nil
+                self.refresh()
+            }
+            pauseGrace = release
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.72, execute: release)
+        }
+        ui.player = value
+        refresh()
+    }
+
+    private var desired: Face {
+        if isOpen {
+            if ui.page == .media && ui.scopeMode && ui.canVisualize { return .scope }
+            if ui.page == .media && (ui.player?.cover != nil || ui.player?.music == true) { return .record }
+            return .open
+        }
+        // Full-screen suppresses persistent content only. An alert borrows
+        // the cutout until expiry, without opening the dashboard underneath.
+        if let event, !desktop.blocked { return .flash(event) }
+        if fullScreen { return .hidden }
+        if (ui.musicVisible || pauseGrace != nil) && ui.player?.music == true { return .playing }
+        if ui.clock.started { return .timer }
+        if ui.musicVisible { return .playing }
+        if ui.coding { return .coding }
+        if !ui.shelf.urls.isEmpty { return .shelf }
+        return Option.idle.enabled ? .idle : .hidden
+    }
+
+    func refresh(animated: Bool = true) {
+        let target = desired
+        switch target {
+        case .record, .scope: meter.setCadence(.expanded)
+        case .playing: meter.setCadence(.compact)
+        default: meter.setCadence(.hidden)
+        }
+        syncMeter()
+        if monitoring {
+            if !desktop.blocked && (target == .record || target == .scope), let p = ui.player, p.music {
+                song.follow(
+                    [p.title ?? "", p.artist ?? "", p.album ?? ""].joined(separator: "\u{1F}"), playing: p.playing)
+            } else {
+                song.follow(nil)
+            }
+        }
+        presentation.show(target, animated: animated, fullScreen: fullScreen, blocked: desktop.blocked)
+        scheduleArrival()
+    }
+
+    func syncMeter(force: Bool = false) {
+        ui.awaitingLevels = false
+        let canMeter =
+            ui.player?.music == true && Option.audio.enabled && Option.liveWaves.enabled && !ui.reducedMotion
+        if !canMeter {
+            if ui.bands != nil || ui.scopeMode {
+                ui.clearHistory()
+                ui.scopeMode = false
+            }
+            ui.bands = nil
+            meter.follow(nil)
+        } else if desktop.blocked {
+            meter.follow(nil)
+            ui.bands = nil
+        } else if !ui.musicVisible {
+            ui.bands = nil
+            meter.pause()
+        } else {
+            meter.follow(audio.musicRoute, force: force)
+            ui.bands = meter.bands
+            if monitoring && !meter.hasReading {
+                // Keep a real same-song snapshot through route churn. On a
+                // cold start use a note until the first measurement arrives.
+                if let last = ui.pausedBands, last != MusicBands() {
+                    ui.bands = last
+                } else {
+                    ui.awaitingLevels = true
+                }
+            }
+        }
+    }
+
+    // MARK: - Temporary notifications
+    func flash(_ value: Flash, seconds: Double) {
+        if desktop.blocked || (previewing && value != .complete) { return }
+        if value == .complete { stopPreview() }
+        if event == .complete && value != .complete { return }
+        if case .reserve = event, value != .power && value != .complete { return }
+        if let current = event, current.tall && (value == .task(true) || value == .task(false)) { return }
+        expiration?.cancel()
+        ui.activityStart = Date()
+        event = value
+        refresh()
+        let work = DispatchWorkItem { [weak self] in
+            self?.event = nil
+            self?.showPendingBattery()
+            self?.refresh()
+        }
+        expiration = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+    func message(_ text: String) {
+        guard isOpen else {
+            flash(.notice(text), seconds: 2.7)
+            return
+        }
+        noticeEnd?.cancel()
+        ui.banner = text
+        surface.needsDisplay = true
+        closeAfter = Date().addingTimeInterval(1.4)
+        let work = DispatchWorkItem { [weak self] in
+            self?.ui.banner = nil
+            self?.surface.needsDisplay = true
+        }
+        noticeEnd = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: work)
+    }
+    // MARK: - Hover and collapse
+    func entered() {
+        if fullScreen {
+            // Events hitting a visible alert go to Orbit's own tracking area.
+            edgePointerMoved()
+            return
+        }
+        if event?.powerDetails == true { return }
+        guard !previewing, !isOpen, !showingMenu, !suppressHover, hoverWork == nil, Option.hover.enabled else {
+            return
+        }
+        let job = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.hoverWork = nil
+            if self.pointerInsidePanel && !self.isOpen && !self.showingMenu {
+                self.expand(shelf: self.surface.face == .shelf)
+            }
+        }
+        hoverWork = job
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.065, execute: job)
+    }
+    func exited() {
+        if edgeInside && pointerInsidePanel { return }
+        hoverWork?.cancel()
+        hoverWork = nil
+        suppressHover = false
+        if isOpen { scheduleCloseCheck() }
+    }
+
+    // Exit events set the close deadline directly. While open, a low frequency
+    // check handles missed exits at the exact screen edge and during drags.
+    // The interval is the existing grace period, never an animation clock.
+    private func scheduleCloseCheck() {
+        guard isOpen, !desktop.blocked else { return }
+        let grace: TimeInterval = fullScreen ? 0.17 : 0.24
+        let deadline = max(closeAfter, Date().addingTimeInterval(grace))
+        if let pointer, pointer.isValid {
+            pointer.fireDate = deadline
+            return
+        }
+        let timer = Timer(fire: deadline, interval: 0, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.pointer = nil
+            guard self.isOpen, !self.desktop.blocked else { return }
+            if self.pointerInsidePanel || self.showingMenu || self.ui.receiving || self.ui.pressed != nil
+                || self.closeAfter > Date()
+            {
+                self.scheduleCloseCheck()
+            } else {
+                self.fold()
+            }
+        }
+        timer.tolerance = 0.01
+        pointer = timer
+        RunLoop.main.add(timer, forMode: .default)
+    }
+
+    func expand(shelf: Bool = false, grace: Double = 0.33, page: Section? = nil) {
+        stopPreview()
+        hoverWork?.cancel()
+        hoverWork = nil
+        suppressHover = false
+        ui.page = page ?? (shelf ? .files : ui.preferredPage)
+        isOpen = true
+        edge.stop()
+        if event == .complete {
+            event = nil
+            message("Focus complete")
+        }
+        closeAfter = Date().addingTimeInterval(fullScreen ? 0.24 : grace)
+        refresh()
+        scheduleCloseCheck()
+    }
+    func fold(manual: Bool = false) {
+        pointer?.invalidate()
+        pointer = nil
+        edge.stop()
+        suppressHover = manual
+        ui.page = ui.preferredPage
+        ui.banner = nil
+        isOpen = false
+        armEdge()
+        showPendingBattery()
+        refresh()
+    }
+    // MARK: - Focus timer
+    func updateTick() {
+        tick?.invalidate()
+        tick = nil
+        guard ui.clock.running else { return }
+        let next = ui.clock.remaining()
+        let fraction = next - floor(next)
+        let first = Date().addingTimeInterval((fraction > 0.015 ? fraction : 1) + 0.012)
+        let t = Timer(fire: first, interval: 1, repeats: true) { [weak self] _ in self?.timerTick() }
+        tick = t
+        RunLoop.main.add(t, forMode: .common)
+    }
+    private func timerTick() {
+        if ui.clock.finishIfDue() {
+            updateTick()
+            if isOpen { message("Focus complete") }
+            flash(.complete, seconds: 8)
+        }
+        surface.needsDisplay = true
+    }
+    private func switchPage(_ page: Section) {
+        ui.page = page
+        if page == .energy { closeAfter = Date().addingTimeInterval(2) }
+        ui.hovered = nil
+        ui.banner = nil
+        refresh()
+    }
+
+    // MARK: - User actions
+    func act(_ action: Action) {
+        switch action {
+        case .expand: expand(shelf: surface.face == .shelf, grace: 2)
+        case .fold: fold(manual: true)
+        case .page: switchPage(.files)
+        case .timerPage: switchPage(.timer)
+        case .audioPage: switchPage(.media)
+        case .energyPage:
+            ui.energyStart = Date()
+            if isOpen {
+                switchPage(ui.page == .energy ? ui.preferredPage : .energy)
+            } else {
+                if event?.powerDetails == true {
+                    expiration?.cancel()
+                    event = nil
+                }
+                expand(grace: 1.5, page: .energy)
+            }
+        case .batteryToggle:
+            Option.batterySteps.enabled.toggle()
+            if !Option.batterySteps.enabled { pendingBattery = false }
+            surface.needsDisplay = true
+        case .visualizer:
+            guard ui.canVisualize else { return }
+            ui.scopeStart = Date()
+            ui.scopeMode = !isOpen || !ui.scopeMode
+            if isOpen { switchPage(.media) } else { expand(grace: 1.5, page: .media) }
+        case .seek: break
+        case .options: options()
+        case .duration: durations()
+        case .start:
+            ui.clock.toggle()
+            updateTick()
+            refresh()
+        case .reset:
+            ui.clock.reset()
+            updateTick()
+            refresh()
+        case .mute: audio.toggleMute()
+        case .volume: break
+        case .clear:
+            ui.shelf.clear()
+            refresh()
+        case .forget(let url):
+            ui.shelf.forget(url)
+            refresh()
+        case .file(let url):
+            if ui.shelf.urls.contains(url), FileManager.default.fileExists(atPath: url.path) {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+                fold(manual: true)
+            } else {
+                message("File moved or unavailable")
+            }
+        case .player: openPlayer()
+        case .next, .previous, .play:
+            guard let player = ui.player else {
+                openPlayer()
+                return
+            }
+            let command: Transport = action == .play ? .toggle : (action == .next ? .next : .previous)
+            command.perform(player) { [weak self] detail in
+                if detail == "Media keys" { self?.mediaHelp() } else { self?.message(detail) }
+            }
+        }
+    }
+    private func openPlayer() {
+        let id = ui.player?.id ?? MusicIdentity.identifier
+        if let running = MusicIdentity.runningPlayer(id) {
+            running.activate()
+            fold(manual: true)
+            return
+        }
+        // Only the built-in Music application may be started by Orbit. For other players,
+        // a stale player selection cannot launch a newly registered handler for that bundle ID.
+        guard id == MusicIdentity.identifier,
+            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+        else {
+            message("Open a media player first")
+            return
+        }
+        // Validating a closed application can touch its resources on disk.
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let trusted = MusicIdentity.verifiedApplication(at: url)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.desktop.blocked else { return }
+                guard trusted else {
+                    self.message("Music unavailable")
+                    return
+                }
+                NSWorkspace.shared.openApplication(at: url, configuration: .init()) { [weak self] app, _ in
+                    guard let self, let app, app == MusicIdentity.current, self.ui.player == nil else { return }
+                    self.ui.player = Player(
+                        id: id, name: app.localizedName ?? "Music", icon: app.icon, playing: false)
+                    self.refresh()
+                }
+            }
+        }
+        fold(manual: true)
+    }
+}
+
+// MARK: - Settings and menu lifecycle
+extension Orbit {
+    var bluetoothDenied: Bool { accessories.denied }
+    var meterState: MusicMeter.State { meter.state }
+
+    func popup(_ menu: NSMenu) {
+        guard !showingMenu else { return }
+        showingMenu = true
+        edge.stop()
+        hoverWork?.cancel()
+        hoverWork = nil
+        menu.autoenablesItems = false
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        showingMenu = false
+        armEdge()
+        scheduleArrival()
+        showPendingBattery()
+        ui.hovered = nil
+        surface.needsDisplay = true
+        closeAfter = Date().addingTimeInterval(0.45)
+    }
+
+    func togglePreference(_ pref: Option) {
+        pref.enabled.toggle()
+        switch pref {
+        case .artwork, .audio: audio.syncArtwork(changed: true)
+        case .charging:
+            if !pref.enabled {
+                powerCard?.cancel()
+                powerCard = nil
+                if effects.cue == nil { effects.stop() }
+            }
+        case .lidMotion, .greetings:
+            syncDisplayMonitor()
+            if !pref.enabled { effects.stop() }
+        case .batterySteps: if !pref.enabled { pendingBattery = false }
+        case .bluetooth:
+            if pref.enabled { accessories.start() } else { accessories.stop() }
+        case .codex:
+            if pref.enabled {
+                tasks.start()
+            } else {
+                tasks.stop()
+                ui.coding = false
+            }
+        default: break
+        }
+        refresh()
+    }
+}
+
+// MARK: - Lid, wake and session state
+extension Orbit {
+    private func observeDisplays() {
+        guard monitoring else { return }
+        displays.opened = { [weak self] in self?.lidOpened() }
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(
+            self, selector: #selector(leftDesktop), name: NSWorkspace.sessionDidResignActiveNotification,
+            object: nil)
+        center.addObserver(
+            self, selector: #selector(enteredDesktop), name: NSWorkspace.sessionDidBecomeActiveNotification,
+            object: nil)
+        let distributed = DistributedNotificationCenter.default()
+        distributed.addObserver(
+            self, selector: #selector(leftDesktop), name: .init("com.apple.screenIsLocked"), object: nil,
+            suspensionBehavior: .deliverImmediately)
+        distributed.addObserver(
+            self, selector: #selector(enteredDesktop), name: .init("com.apple.screenIsUnlocked"), object: nil,
+            suspensionBehavior: .deliverImmediately)
+        // The login item can launch before the desktop is unlocked.
+        desktop.launch()
+        if Self.lockedSession == true {
+            leftDesktop()
+            return
+        }
+        syncDisplayMonitor()
+        scheduleArrival(after: 0.72)
+    }
+
+    private func syncDisplayMonitor() {
+        guard monitoring, !desktop.blocked, !ui.reducedMotion, let id = DisplayMonitor.builtIn else {
+            displays.follow(nil)
+            return
+        }
+        displays.follow(Option.lidMotion.enabled ? id : nil)
+    }
+
+    @discardableResult
+    private func playDisplay(_ cue: DisplayCue) -> Bool {
+        guard !desktop.blocked, !showingMenu, !ui.reducedMotion else { return false }
+        return screenEffect?(cue) ?? false
+    }
+    func lidOpened() {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard Option.lidMotion.enabled, !previewing, desktop.pending == nil, effects.panel == nil,
+            now - lastOpening >= 2.3, playDisplay(.lidUp)
+        else { return }
+        lastOpening = now
+    }
+
+    private func pauseDisplayFeedback() {
+        arrival?.cancel()
+        arrival = nil
+        displays.follow(nil)
+        pointer?.invalidate()
+        pointer = nil
+        powerCard?.cancel()
+        powerCard = nil
+        stopPreview()
+        effects.stop()
+        spaces.stop()
+        edge.stop()
+        presentation.pause()
+    }
+    // A launch can happen after the lock notification. A lock check runs only
+    // while the display is awake and the desktop is behind the lock screen.
+    private static var lockedSession: Bool? {
+        guard let current = CGSessionCopyCurrentDictionary() as? [String: Any] else { return nil }
+        return current["CGSSessionScreenIsLocked"] as? Bool == true
+            || current["kCGSessionOnConsoleKey"] as? Bool == false
+    }
+    private func stopLockCheck() {
+        lockCheck?.invalidate()
+        lockCheck = nil
+    }
+    @objc private func leftDesktop() {
+        desktop.lock()
+        audio.setBlocked(true)
+        song.follow(nil)
+        meter.follow(nil)
+        pauseDisplayFeedback()
+        guard lockCheck == nil, !desktop.asleep else { return }
+        let timer = Timer(timeInterval: 1.25, repeats: true) { [weak self] timer in
+            guard let self else {
+                timer.invalidate()
+                return
+            }
+            if Self.lockedSession == false { self.enteredDesktop() }
+        }
+        timer.tolerance = 0.25
+        lockCheck = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+    @objc private func enteredDesktop() {
+        guard desktop.locked, Self.lockedSession != true else { return }
+        stopLockCheck()
+        desktop.unlock()
+        audio.setBlocked(desktop.blocked)
+        checkSpace()
+        syncDisplayMonitor()
+        if !desktop.blocked { refresh(animated: false) }
+        scheduleCloseCheck()
+        showPendingBattery()
+    }
+
+    private var canShowArrival: Bool {
+        !isOpen && !previewing && !showingMenu && event?.powerDetails != true && effects.panel == nil
+    }
+
+    // Retry from refresh(), menu dismissal or overlay completion. There is no
+    // polling loop while the user is interacting with the notch.
+    private func scheduleArrival(after delay: TimeInterval = 0.37) {
+        guard desktop.pending != nil, monitoring, !desktop.blocked, arrival == nil, canShowArrival else { return }
+        let job = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.arrival = nil
+            if Self.lockedSession == true {
+                self.leftDesktop()
+                return
+            }
+            let available = self.canShowArrival
+            guard
+                let cue = self.desktop.next(
+                    lid: Option.lidMotion.enabled, greet: Option.greetings.enabled,
+                    reducedMotion: self.ui.reducedMotion, available: available)
+            else { return }
+
+            let now = ProcessInfo.processInfo.systemUptime
+            // A hinge event can precede the corresponding wake notification.
+            let alreadyShown = cue == .lidUp && now - self.lastOpening < 2.3
+            guard alreadyShown || self.playDisplay(cue) else { return }
+            self.desktop.didPresent(cue)
+            if cue == .lidUp && !alreadyShown { self.lastOpening = now }
+        }
+        arrival = job
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: job)
+    }
+}
+
+// MARK: - Full-screen and edge hover
+extension Orbit {
+    @objc private func focusChanged() { checkSpace() }
+
+    private func checkSpace() {
+        guard monitoring, !desktop.blocked else { return }
+        spaces.update(notch: ui.notch, immediate: true)
+        armEdge()
+    }
+
+    func setFullScreen(_ on: Bool) {
+        guard on != fullScreen else { return }
+        if on { presentation.normalAlpha = panel.alphaValue }
+        fullScreen = on
+        hoverWork?.cancel()
+        hoverWork = nil
+        edge.stop()
+        suppressHover = false
+        if on {
+            pauseGrace?.cancel()
+            pauseGrace = nil
+            pointer?.invalidate()
+            pointer = nil
+            isOpen = false
+            ui.pressed = nil
+            ui.cancelSeek()
+            ui.page = ui.preferredPage
+            ui.banner = nil
+        }
+        syncDisplayMonitor()
+        refresh(animated: false)
+        armEdge()
+        showPendingBattery()
+    }
+
+    private func armEdge() {
+        guard fullScreen, !desktop.blocked, !isOpen, !showingMenu else {
+            edge.stop()
+            return
+        }
+        edge.start { [weak self] in self?.edgePointerMoved() }
+        // The pointer can already be inside when switching Spaces.
+        edgePointerMoved()
+    }
+
+    func edgePointerMoved() {
+        guard fullScreen, !isOpen, !showingMenu, !desktop.blocked else { return }
+        guard edgeInside else {
+            edge.cancelDwell()
+            suppressHover = false
+            return
+        }
+        guard !suppressHover else { return }
+        edge.waitForDwell { [weak self] in
+            guard let self, self.fullScreen, !self.isOpen, !self.showingMenu, !self.desktop.blocked,
+                !self.suppressHover, self.edgeInside
+            else { return }
+            self.expand(grace: 0.24)
+        }
+    }
+}

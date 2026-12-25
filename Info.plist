@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>local.aekam.OrbitNotch</string>
+    <key>CFBundleDisplayName</key><string>Orbit Notch</string>
+    <key>CFBundleName</key><string>Orbit Notch</string>
+    <key>CFBundleExecutable</key><string>OrbitNotch</string>
+    <key>CFBundleIconFile</key><string>Orbit.icns</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>3.8</string>
+    <key>CFBundleVersion</key><string>16</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>LSMinimumSystemVersion</key><string>14.2</string>
+    <key>LSUIElement</key><true/>
+    <key>LSMultipleInstancesProhibited</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Orbit measures Apple Music’s sound levels to animate the notch. Audio stays in memory, is never saved or shared, and the microphone is never used.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Orbit shows the song, cover and time remaining from Music. It sends playback commands when you use the controls or drag the waveform.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Orbit shows a brief animation when your Bluetooth accessories connect or disconnect.</string>
+    <key>NSBluetoothPeripheralUsageDescription</key>
+    <string>Orbit shows Bluetooth accessory connection changes in the notch.</string>
+</dict>
+</plist>
