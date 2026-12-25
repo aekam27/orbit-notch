@@ -13,7 +13,8 @@
   <a href="#screenshots">Screenshots</a> ·
   <a href="GUIDE.md">User guide</a> ·
   <a href="#permissions-and-privacy">Permissions</a> ·
-  <a href="#inside-orbit">For developers</a>
+  <a href="#build-from-source">Build from source</a> ·
+  <a href="LICENSE">GPLv3</a>
 </p>
 
 <p align="center">
@@ -100,7 +101,7 @@ To uninstall, turn off **Open at Login**, choose **Quit Orbit**, and move **Orbi
 
 ## Build from source
 
-For a local build, use Apple’s current Command Line Tools. If needed, run `xcode-select --install` and finish the installer first. Orbit uses no third-party packages.
+Want to change how the notch looks or moves? [Follow the login animation through the code](READING.md), then build your own copy with Apple’s current Command Line Tools. If needed, run `xcode-select --install` and finish the installer first. Orbit uses no third-party packages.
 
 ```sh
 git clone https://github.com/aekam27/orbit-notch.git &&
@@ -119,3 +120,9 @@ Orbit uses Swift, AppKit, Core Audio, and Metal. Run `./build.sh --check` for th
 - [Read your first animation](READING.md) follows the login effect through the Swift code.
 - [Code map and test results](REVIEW.md) explain how to review the implementation.
 - [Performance measurements](PERFORMANCE.md) compare CPU time and wakeups across builds.
+
+## License
+
+Copyright © 2026 Aekam Dhillon. Orbit Notch, including version 3.8 build 16, is free software under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`).
+
+You can use, study, modify, and share Orbit. If you distribute a modified version, keep the notices, mark your changes, license it under GPLv3, and provide the corresponding source as the license requires. Orbit comes without warranty. The [release page](https://github.com/aekam27/orbit-notch/releases/tag/v3.8) includes the source for the downloadable app.
