@@ -57,7 +57,7 @@ In the battery-only round, the median CPU time per frame fell from 4.403 to 2.41
 
 ## Repeating the tests
 
-Run these commands in the extracted Orbit folder on a logged-in Apple silicon Mac. Keep the power source and the foreground app consistent. Avoid moving the pointer during the idle benchmark. Run several times and alternate build order.
+Run these commands from the repository root on a logged-in Apple silicon Mac. Keep the power source and the foreground app consistent. Avoid moving the pointer during the idle benchmark. Run several times and alternate build order.
 
 ```sh
 ./build.sh --idle-benchmark
@@ -66,6 +66,6 @@ Run these commands in the extracted Orbit folder on a logged-in Apple silicon Ma
 ./build.sh --public-desktop
 ```
 
-The idle benchmark takes about 2½ minutes after compilation when the hinge is enabled and available. The player benchmark takes about 21 seconds after compilation. The test process reads its own counters. Unsupported energy counters are omitted. No profiler ships in the installed app. The source archive contains build 16. Reproducing the earlier result requires the build 15 application sources.
+The idle benchmark takes about 2½ minutes after compilation when the hinge is enabled and available. The player benchmark takes about 21 seconds after compilation. The test process reads its own counters. Unsupported energy counters are omitted. No profiler ships in the installed app. This repository contains the source for build 16. Reproducing the earlier result requires the build 15 application sources.
 
 The public [AppKit event monitoring documentation](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/EventOverview/MonitoringEvents/MonitoringEvents.html) describes event delivery. [Apple’s XNU resource accounting](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/kern/bsd_kern.c) identifies the per-process interrupt and energy counters. All numerical results above come from tests on this Mac.

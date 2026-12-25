@@ -2,7 +2,7 @@
 
 ### Start with one thing you can see
 
-Right-click the notch and choose **Preview Animations → Login**. Watch the two lights meet below the camera. To understand how Orbit does that, follow one animation through five short stops. The file names below are relative to the extracted `Orbit` folder. Use your editor’s Find command to jump to each name.
+Right-click the notch and choose **Preview Animations → Login**. Watch the two lights meet below the camera. To understand how Orbit does that, follow one animation through five short stops. The file names below are relative to the repository root. Use your editor’s Find command to jump to each name.
 
 | Step | Open and find | What to look for |
 | --- | --- | --- |
@@ -26,7 +26,7 @@ Right-click the notch and choose **Preview Animations → Login**. Watch the two
 
 ### Make your first change in a copy
 
-1. Extract the source archive. In Terminal, type `cd ` followed by a space, drag the extracted **Orbit** folder into Terminal, then press Return. Run `./build.sh --check` once before editing. Use an Apple silicon Mac with Apple Command Line Tools.
+1. Follow the [installation instructions](README.md#install) to get a working copy. In Terminal, open the `orbit-notch` folder and run `./build.sh --check` once before editing.
 2. Open `Sources/DisplayMotion.swift`. Find `let blue = Ink(hex: 0x56caff)`. Try `0x9f89ff` for a violet left trail. Leave the mint color and timing alone.
 3. Run `./build.sh --check` again. Find the mirrored-path check in `Checks/main.swift` and the wake-order tests in `Checks/DisplayChecks.swift`. The tests check behavior and geometry. You judge the color.
 4. To preview your edit, run `./build.sh preview-1`. Quit the installed Orbit from its menu, open `preview-1/Orbit Notch.app` in Finder, and choose **Preview Animations → Login**. Leave **Open at Login** unchanged. When finished, quit the preview and reopen Orbit Notch from Applications. Use a fresh build folder for the next experiment.
@@ -47,4 +47,4 @@ The build script leaves the installed copy alone. A separately built copy can pr
 4. In `Sources/Instruments.swift`, find `Motion.timeline`. Watch how it groups the same 80 bars into three colors. The ring uses a similar idea. Three rays with the same energy share one drawing operation.
 5. Run `./build.sh --player-benchmark` to see the time spent drawing synthetic frames. Read `PERFORMANCE.md` before comparing numbers from different runs.
 
-See `REVIEW.md` for test results, `SECURITY.md` for trust boundaries, and `README.md` for everyday controls.
+See the [test results](REVIEW.md), [security notes](SECURITY.md), and [guide to everyday controls](GUIDE.md#using-orbit).

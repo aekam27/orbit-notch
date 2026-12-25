@@ -57,4 +57,4 @@ codesign -dvv --entitlements - "build/Orbit Notch.app"
 
 Expect the identifier `local.aekam.OrbitNotch`, flags including `adhoc,runtime`, and a single true automation entitlement. Run the login command against the installed bundle to see its actual registration.
 
-This review covers the source and tests in this archive on the Mac described in [REVIEW.md](REVIEW.md). It cannot exclude all flaws, behavior changes in macOS, malicious code running under the same account, or defects in system frameworks.
+This review covers the source and tests for build 16 on the Mac described in [REVIEW.md](REVIEW.md). It cannot exclude all flaws, behavior changes in macOS, malicious code running under the same account, or defects in system frameworks.

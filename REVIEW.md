@@ -1,7 +1,7 @@
 # Orbit Notch 3.8 · Build 16
 
 **Maintenance review for Apple silicon**  
-This maintenance build keeps the 3.8 app identifier, preference keys and login item. For a first tour, open `READING.md` in the extracted source folder. See `PERFORMANCE.md` for measurements and limitations.
+This maintenance build keeps the 3.8 app identifier, preference keys and login item. For a first tour, open [Reading Orbit](READING.md). See [Performance](PERFORMANCE.md) for measurements and limitations.
 
 ## Changes in build 16
 
@@ -23,7 +23,7 @@ The release addresses two concrete trust issues. The session reader previously c
 
 **One deliberate compatibility exception remains.** In the earlier swipe test on this Mac, an ordinary all-Spaces panel traveled 1,596 points while Orbit stayed pinned. The private window calls remain isolated in `Sources/WindowCompatibility.swift` by explicit choice. The adapter has a public AppKit fallback. That fallback can slide with the desktop. A macOS update could still change the private calling convention and cause a crash. This build is intended for personal use.
 
-The review found no outstanding critical issue in the paths checked. The source review and targeted tests cannot rule out every vulnerability. The archive includes a fuller account of permissions, trust assumptions and residual risks in **SECURITY.md**.
+The review found no outstanding critical issue in the paths checked. The source review and targeted tests cannot rule out every vulnerability. [Security and privacy](SECURITY.md) covers permissions, trust assumptions and residual risks.
 
 ## Where to start in the source
 
@@ -124,7 +124,7 @@ In build 14, the signed application and exported copy were compared, and the act
 
 ## Reproduce
 
-From the extracted `Orbit` folder, use a logged-in Apple silicon Mac with current Command Line Tools.
+Run these commands from the repository root on a logged-in Apple silicon Mac with current Command Line Tools.
 
 ```sh
 xcrun swift-format lint --strict -r -p Sources Checks
@@ -139,7 +139,7 @@ codesign --verify --strict --verbose=2 "build-review/Orbit Notch.app"
 codesign -dvv --entitlements - "build-review/Orbit Notch.app"
 ```
 
-Use a new output directory on each release build. The archive contains the current source, test fixtures and benchmarks. The baseline measurements are historical. Recreating earlier measurements requires the corresponding historical source and the same benchmark driver.
+Use a new output directory on each release build. The repository contains the current source, test fixtures and benchmarks. The baseline measurements are historical. Recreating earlier measurements requires the corresponding historical source and the same benchmark driver.
 
 For memory diagnostics, the following commands exercise only synthetic inputs.
 
