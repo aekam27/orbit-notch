@@ -2,7 +2,7 @@
 
 [Install Orbit](README.md#install) · [Apple Music](#live-apple-music-waves) · [Power](#charging-lightning) · [Permissions](#controls-and-privacy) · [Build and test](#building-and-reviewing)
 
-Orbit 4.0 uses the built-in camera cutout. On displays without a cutout, use the center of the top edge. The screenshots show sample data.
+Orbit 4.0.1 uses the built-in camera cutout. On displays without a cutout, use the center of the top edge. The screenshots show sample data.
 
 ## Using Orbit
 
@@ -22,6 +22,10 @@ Hover over the notch and choose **… → Appearance**, or click the Today illus
 - **Holiday scenes** includes New Year’s Day, Valentine’s Day, Holi, Diwali, Halloween and Christmas (December 24–26). Holi and Diwali use published Indian dates for [2026](https://www.timeanddate.com/holidays/india/2026), [2027](https://www.timeanddate.com/holidays/india/2027), [2028](https://www.timeanddate.com/holidays/india/2028), [2029](https://www.timeanddate.com/holidays/india/2029) and [2030](https://www.timeanddate.com/holidays/india/2030). Outside that range, those two festivals are available to pin. Local observances can differ.
 - **Pin a scene** holds your selection until you change it. **Classic** keeps a plain calendar and the original screen effects. The Mac’s **Reduce Motion** preference skips the seasonal animation and screen effects.
 - **Preview Animations → Audio Output** shows a sample device. The other previews include power, lid, login, Bluetooth, music and Codex activity. These controls use Mac activity. Apple manages nearby iPhone [Live Activities](https://developer.apple.com/documentation/widgetkit/liveactivities-collection) separately.
+
+## Accessible controls
+
+On the sound page, VoiceOver can adjust **Volume** on supported devices and **Playback position** on seekable tracks. If the device or track changes, select the current slider again. An old slider cannot change the new device or track.
 
 ## Starting automatically
 
@@ -102,11 +106,11 @@ Right-click Orbit and choose **Charging Lightning → Preview Both**. Choose **P
 
 ## Battery alerts
 
-<img src="docs/images/battery.webp" width="504" alt="Battery details at 32% with an estimated hour and 49 minutes left and a 30% alert coming up">
+<img src="docs/images/battery.webp" width="504" alt="Battery details at 30% with about 41 minutes left and a 20% alert coming up">
 
 Orbit pops open at **40%, 30%, 20% and 10%** as the battery discharges. A recharge above a threshold enables that alert again. A large drop while sleeping produces one alert with the current percentage. Alerts wait for you to close the controls or finish a preview. Connecting power clears pending alerts.
 
-Click the percentage in the expanded header or click a power alert to open battery details. The gauge shows your actual charge. The time remaining comes from macOS when available. Use the switch here or the right-click menu to turn alerts off. To try one without draining the battery, right-click and choose **Preview Animations → Battery Alert**.
+Click the percentage in the expanded header or click a power alert to open battery details. The gauge shows your actual charge. The gauge settles after opening. Orbit shows the estimated time left or time to full when the Mac supplies it. A battery can be plugged in while charging is paused. Use the switch here or the right-click menu to turn alerts off. To try one without draining the battery, right-click and choose **Preview Animations → Battery Alert**.
 
 ## Other activity
 

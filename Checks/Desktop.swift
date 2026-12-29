@@ -80,6 +80,49 @@ struct Desktop {
         precondition(marker == orbit.ui.sceneStart)
         orbit.updateDay(local)
         orbit.expand(grace: 2, page: .today)
+        let pinned = orbit.ui.appearance
+        orbit.ui.appearance.pinned = .winter
+        orbit.expand(grace: 4, page: .today)
+        if !orbit.ui.reducedMotion { precondition(orbit.drawingFrames) }
+        wait(Landscape.duration + 0.15)
+        precondition(!orbit.drawingFrames)
+        orbit.ui.appearance.pinned = .classic
+        orbit.expand(grace: 2, page: .today)
+        precondition(!orbit.drawingFrames)
+        orbit.ui.appearance = pinned
+        click(.audioPage)
+        func slider(_ label: String) -> NSAccessibilityElement {
+            let controls = view.accessibilityChildren() as? [NSAccessibilityElement]
+            return controls!.first { $0.accessibilityLabel() == label && $0.accessibilityRole() == .slider }!
+        }
+        let originalAudio = orbit.ui.audio
+        var volumes = [CGFloat]()
+        orbit.commitVolume = { volumes.append($0) }
+        orbit.ui.audio = SoundLevel(value: 0.5, writable: true, outputID: 12)
+        orbit.refresh()
+        wait(0.08)
+        let volume = slider("Volume")
+        precondition(volume.accessibilityValueDescription() == "50%")
+        precondition(volume.accessibilityPerformIncrement() && volumes.last == 0.55)
+        volume.setAccessibilityValue(125)
+        volume.setAccessibilityValue(Double.nan)
+        precondition(volumes == [0.55, 1])
+        orbit.ui.audio.outputID = 23
+        precondition(!volume.accessibilityPerformDecrement() && volumes.count == 2)
+        orbit.ui.audio = originalAudio
+        orbit.refresh()
+        wait(0.08)
+        click(.todayPage)
+        let oldPicture = (view.accessibilityChildren() as? [NSAccessibilityElement])?.first {
+            $0.accessibilityLabel()?.contains("Choose appearance") == true
+        }
+        precondition(oldPicture != nil)
+        orbit.message("Check controls")
+        wait(0.09)
+        precondition(!oldPicture!.accessibilityPerformPress())
+        orbit.act(.todayPage)
+        wait(0.08)
+        print("Today animation settled, Classic stayed still and covered controls refused stale actions")
         click(.page)
         precondition(orbit.ui.shelfOpen)
         let sample = try! FileDrop.deliver(to: view)
@@ -87,6 +130,12 @@ struct Desktop {
         wait(0.06)
         click(.forget(sample))
         precondition(orbit.ui.shelf.urls.isEmpty)
+        let invalid = NSPasteboard.withUniqueName()
+        invalid.setString("https://example.invalid/file", forType: .fileURL)
+        precondition(!view.receiveFiles(invalid))
+        invalid.releaseGlobally()
+        precondition(orbit.ui.banner == Shelf.Drop.invalid.rawValue && orbit.ui.shelf.urls.isEmpty)
+        wait(0.08)
         click(.audioPage)
         precondition(!orbit.ui.shelfOpen && orbit.ui.page == .media)
         click(.todayPage)
@@ -115,6 +164,21 @@ struct Desktop {
         check(.flash(.power))
         wait(1.0)
         if orbit.ui.player?.playing != true { check(Option.idle.enabled ? .idle : .hidden) }
+        if Option.codex.enabled {
+            orbit.taskChanged(.working)
+            orbit.taskChanged(.done)
+            wait(0.29)
+            check(.flash(.task(true)))
+            wait(0.33)
+            precondition(!orbit.drawingFrames && view.face == .flash(.task(true)))
+            orbit.taskChanged(.working)
+            wait(0.29)
+            check(.coding)
+            orbit.taskChanged(.stopped)
+            wait(0.29)
+            check(.flash(.task(false)))
+            wait(2.62)
+        }
         if Option.hover.enabled {
             location = over
             let entry = ProcessInfo.processInfo.systemUptime
@@ -180,6 +244,7 @@ struct Desktop {
             wait(0.35)
             check(.scope)
             let priorFrame = panel.frame
+            precondition(orbit.drawingFrames)
             for _ in 0..<3 {
                 var paused = activity
                 paused.playing = false
@@ -187,11 +252,13 @@ struct Desktop {
                 let phase = orbit.ui.rotation(Date())
                 wait(0.06)
                 precondition(view.face == .scope && panel.frame == priorFrame && !view.transitioning)
+                precondition(!orbit.drawingFrames)
                 precondition(
                     orbit.ui.history.hasSignal && orbit.ui.timeline?.playing == false && orbit.ui.scopeMode
                         && orbit.ui.rotation(Date()) == phase)
                 orbit.applyPlayer(activity)
                 wait(0.06)
+                precondition(orbit.drawingFrames)
                 precondition(view.face == .scope && panel.frame == priorFrame && !view.transitioning)
                 precondition(
                     orbit.ui.history.hasSignal && orbit.ui.timeline?.playing == true
@@ -220,6 +287,10 @@ struct Desktop {
                     && seeks.count == 1 && abs(seeks[0] - 160) < 1)
             click(.visualizer)
             wait(0.35)
+            NotificationCenter.default.post(
+                name: NSApplication.didChangeScreenParametersNotification, object: app)
+            wait(0.08)
+            precondition(orbit.ui.player?.title == activity.title)
             check(.record)
             let layers = view.subviews.filter { !$0.isHidden }
             precondition(
@@ -231,6 +302,13 @@ struct Desktop {
             print("Player layers drew at the panel size and passed pointer events to the controls")
             click(.seek)
             precondition(seeks.count == 2 && abs(seeks[1] - 100) < 1)
+            let position = slider("Playback position")
+            position.setAccessibilityValue(75)
+            precondition(seeks.count == 3 && seeks.last == 75)
+            orbit.ui.timeline = SongPosition(
+                identity: "changed", duration: 180, seconds: 0, sampled: Date(), playing: true)
+            precondition(!position.accessibilityPerformIncrement() && seeks.count == 3)
+            print("Accessible sliders accepted valid changes and rejected stale devices and tracks")
             let waveButton = Point(x: view.bounds.width - 42, y: max(32, screen.depth) + 25)
             precondition(orbit.ui.hit(waveButton) == .visualizer)
             click(.visualizer)
@@ -422,26 +500,42 @@ struct Desktop {
             orbit.batteryChanged(Battery(level: 50, present: true))
             wait(0.1)
             precondition(view.face != .flash(.reserve(50)))
-            orbit.batteryChanged(Battery(level: 40, present: true))
+            location = over
+            orbit.entered()
+            orbit.batteryChanged(Battery(level: 40, present: true, minutesLeft: 64))
             wait(0.4)
             check(.flash(.reserve(40)))
             orbit.flash(.task(true), seconds: 0.35)
             check(.flash(.reserve(40)))
-            location = over
+            orbit.batteryChanged(Battery(level: 39, present: true, minutesLeft: 61))
+            wait(0.09)
+            check(.flash(.reserve(39)))
             click(.energyPage)
             wait(0.37)
             check(.open)
             precondition(orbit.ui.page == .energy && orbit.ui.hits.contains { $0.action == .batteryToggle })
-            orbit.batteryChanged(Battery(level: 40, present: true))
-            orbit.batteryChanged(Battery(level: 29, present: true))
+            precondition(orbit.ui.power.detail == "About 1 hr 1 min left")
+            precondition(orbit.drawingFrames == !orbit.ui.reducedMotion)
+            wait(Motion.reservoirDuration)
+            precondition(!orbit.drawingFrames && orbit.ui.page == .energy)
+            orbit.batteryChanged(Battery(level: 39, present: true, minutesLeft: 58))
+            orbit.refresh()
+            precondition(orbit.ui.power.detail == "About 58 min left" && !orbit.drawingFrames)
+            print("Battery gauge settled and a new estimate arrived without restarting animation")
+            orbit.batteryChanged(Battery(level: 29, present: true, minutesLeft: 39))
             precondition(view.face == .open)
             location = away
             orbit.fold(manual: true)
             wait(0.38)
             check(.flash(.reserve(29)))
-            orbit.batteryChanged(Battery(level: 29, plugged: true, charging: true, present: true))
+            orbit.batteryChanged(Battery(level: 19, present: true, minutesLeft: 25))
+            wait(0.09)
+            check(.flash(.reserve(19)))
+            orbit.batteryChanged(
+                Battery(level: 19, plugged: true, charging: true, present: true, minutesToFull: 82))
             wait(0.35)
             if Option.charging.enabled { check(.flash(.power)) }
+            precondition(orbit.ui.power.detail == "About 1 hr 22 min to full")
             print("Battery alert priority, details, deferral, skipped level and plug-in cancellation passed")
         }
 
@@ -453,7 +547,7 @@ struct Desktop {
         stream.status = { observed.append($0) }
         stream.start()
         let source = root.appendingPathComponent("rollout-test.jsonl")
-        func emit(_ value: String) {
+        func emit(_ value: String, to source: URL = source) {
             let line =
                 "{\"timestamp\":\"2026-01-01T12:00:00Z\",\"ordinal\":15,\"type\":\"event_msg\",\"payload\":{\"type\":\"\(value)\"}}\n"
             if !FileManager.default.fileExists(atPath: source.path) {
@@ -470,12 +564,23 @@ struct Desktop {
         emit("task_complete")
         emit("task_started")
         emit("turn_aborted")
+        let second = root.appendingPathComponent("rollout-another.jsonl")
+        emit("task_started")
+        emit("task_started", to: second)
+        try! FileManager.default.removeItem(at: source)
+        wait(0.7)
+        precondition(observed == [.working, .done, .working, .stopped, .working])
+        try! FileManager.default.removeItem(at: second)
+        wait(0.7)
         stream.stop()
         print("Observed test events", observed)
         fflush(stdout)
-        precondition(observed == [.working, .done, .working, .stopped])
+        precondition(observed == [.working, .done, .working, .stopped, .working, .stopped])
         precondition(Accessories.glyph("AirPods Pro", 0) == "airpodspro")
         precondition(Accessories.glyph("Keyboard", 0) == "keyboard")
+        precondition(Accessories.glyph("Accessory", 0x0540) == "keyboard")
+        precondition(Accessories.glyph("Accessory", 0x0580) == "computermouse")
+        precondition(Accessories.glyph("Accessory", 0x0740) != "keyboard")
         print("Local Codex activity and accessory checks passed.")
 
         if CommandLine.arguments.contains("--lightning"), !orbit.ui.reducedMotion {
@@ -505,6 +610,36 @@ struct Desktop {
             precondition(effect.panel == nil && !transient.isVisible)
             print("Charging animation, click-through, attachment, motion and teardown passed")
         }
+        // These notifications are local to this test process. The real screen stays awake.
+        let workspace = NSWorkspace.shared.notificationCenter
+        orbit.ui.pressed = .seek
+        orbit.ui.receiving = true
+        orbit.ui.destination = SongPosition(
+            identity: "old", duration: 90, seconds: 30, sampled: Date(), playing: false)
+        workspace.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
+        precondition(orbit.ui.pressed == nil && !orbit.ui.receiving && orbit.ui.destination == nil)
+        NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: app)
+        workspace.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
+        wait(0.28)
+        precondition(orbit.ui.day == LocalDay())
+        print("Sleep cancels drags and wake restores the current day")
+
+        // Reproduce Launch Services delivering an open result off main. Never
+        // launch an app or send a command to a real player during these checks.
+        orbit.ui.player = nil
+        orbit.expand(grace: 2)
+        let other = NSRunningApplication.current
+        DispatchQueue.global().async { orbit.musicLaunchCompleted(other) }
+        wait(0.24)
+        precondition(orbit.ui.player == nil && orbit.ui.banner == "Music unavailable")
+        if let music = MusicIdentity.current {
+            DispatchQueue.global().async { orbit.musicLaunchCompleted(music) }
+            wait(0.24)
+            precondition(orbit.ui.player?.music == true && orbit.ui.player?.playing == false)
+            orbit.audio.refreshPlaying()
+            precondition(orbit.ui.player?.music == true)
+        }
+        print("Background Music launch completion and player identity checks passed")
         panel.shutDown()
         print("Desktop checks passed.")
     }

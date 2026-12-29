@@ -8,34 +8,9 @@ final class PanelPresentation {
     private var ui: Interface { surface.ui }
     private var motion: Timer?
     private var pulse: CADisplayLink?
-    private var sceneFrames: Timer?
-
-    // Render one short burst per reveal. The resting card needs no frame clock.
-    private func syncScene(_ face: Face, blocked: Bool) {
-        let show =
-            !blocked && !ui.reducedMotion && face == .open && ui.page == .today
-            && ui.landscape != .classic && Date().timeIntervalSince(ui.sceneStart) < Landscape.duration
-        guard show else {
-            sceneFrames?.invalidate()
-            sceneFrames = nil
-            return
-        }
-        guard sceneFrames == nil else { return }
-        let frames = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] frame in
-            guard let self else {
-                frame.invalidate()
-                return
-            }
-            self.surface.needsDisplay = true
-            let age = Date().timeIntervalSince(self.ui.sceneStart)
-            if age < 0 || age >= Landscape.duration {
-                frame.invalidate()
-                self.sceneFrames = nil
-            }
-        }
-        sceneFrames = frames
-        RunLoop.main.add(frames, forMode: .common)
-    }
+    private var pulseEnd: DispatchWorkItem?
+    private var drawingUntil: Date?
+    var drawingFrames: Bool { pulse != nil }
     var normalAlpha: CGFloat = 1
     var collapsed: (() -> Void)?
 
@@ -45,10 +20,7 @@ final class PanelPresentation {
     }
 
     func pause() {
-        sceneFrames?.invalidate()
-        sceneFrames = nil
-        pulse?.invalidate()
-        pulse = nil
+        stopDrawing()
         motion?.invalidate()
         motion = nil
         surface.transitioning = false
@@ -56,31 +28,71 @@ final class PanelPresentation {
 
     deinit { pause() }
 
+    private func stopDrawing() {
+        pulseEnd?.cancel()
+        pulseEnd = nil
+        pulse?.invalidate()
+        pulse = nil
+        drawingUntil = nil
+    }
+
+    // Alert visibility and motion have different lifetimes. Once a checkmark,
+    // sweep or gauge settles, only new data or user input needs another draw.
+    private func updateDrawing(for target: Face, blocked: Bool) {
+        guard !blocked, !ui.reducedMotion else { return stopDrawing() }
+        let end: Date
+        switch target {
+        case .open where ui.page == .energy && ui.power.present:
+            end = ui.energyStart.addingTimeInterval(Motion.reservoirDuration)
+        case .flash(.reserve):
+            end = ui.activityStart.addingTimeInterval(Motion.reservoirDuration)
+        case .open where ui.page == .today && ui.landscape != .classic:
+            end = ui.sceneStart.addingTimeInterval(Landscape.duration)
+        case .flash(.task):
+            end = ui.activityStart.addingTimeInterval(0.46)
+        case .flash(.power), .flash(.previewPower):
+            end = ui.activityStart.addingTimeInterval(1.9)
+        case .flash(.link), .flash(.previewTrack), .flash(.previewWork):
+            end = .distantFuture
+        case .record, .scope:
+            guard ui.player?.playing == true else { return stopDrawing() }
+            end = .distantFuture
+        default: return stopDrawing()
+        }
+        let remaining = end.timeIntervalSinceNow
+        guard remaining > 0 else { return stopDrawing() }
+        guard end != drawingUntil else { return }
+        drawingUntil = end
+        pulseEnd?.cancel()
+        pulseEnd = nil
+        if pulse == nil {
+            let link = surface.displayLink(target: surface, selector: #selector(Surface.displayFrame(_:)))
+            link.add(to: .main, forMode: .common)
+            pulse = link
+        }
+        let rate: Float = target == .open && ui.page == .today ? 30 : 60
+        pulse?.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: rate, preferred: rate)
+        if end != .distantFuture {
+            let stop = DispatchWorkItem { [weak self] in
+                guard let self, self.drawingUntil == end else { return }
+                self.stopDrawing()
+                self.surface.needsDisplay = true
+            }
+            pulseEnd = stop
+            DispatchQueue.main.asyncAfter(deadline: .now() + remaining, execute: stop)
+        }
+    }
+
     func show(_ target: Face, animated: Bool, fullScreen: Bool, blocked: Bool) {
         if !fullScreen || target != .hidden {
             if panel.ignoresMouseEvents { panel.ignoresMouseEvents = false }
             if panel.alphaValue == 0 && normalAlpha > 0 { panel.alphaValue = normalAlpha }
         }
-        syncScene(target, blocked: blocked)
         let size = target.size(ui.notch)
         let before = panel.frame.size
         surface.needsDisplay = true
         if target != surface.face || !target.expanded { ui.cancelSeek() }
-        let wave =
-            !blocked && !ui.reducedMotion
-            && ((target.moves && target != .playing && target != .coding)
-                || ((target == .record || target == .scope) && ui.player?.playing == true)
-                || (target == .open && ui.page == .energy))
-        if wave && pulse == nil {
-            // Schedule open-player painting at a display refresh boundary.
-            let link = surface.displayLink(target: surface, selector: #selector(Surface.displayFrame(_:)))
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
-            link.add(to: .main, forMode: .common)
-            pulse = link
-        } else if !wave {
-            pulse?.invalidate()
-            pulse = nil
-        }
+        updateDrawing(for: target, blocked: blocked)
         if target == surface.face && animated
             && (surface.transitioning || panel.frame == ui.notch.frame(for: size))
         {

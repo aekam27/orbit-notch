@@ -1,4 +1,5 @@
 import AppKit
+import IOKit
 import IOKit.ps
 
 struct Notch: Equatable {
@@ -33,24 +34,106 @@ struct Notch: Equatable {
 }
 
 struct Battery: Equatable {
-    var level = 100
+    var level = 0
     var plugged = false
     var charging = false
     var present = false
     var minutesLeft: Int?
+    var minutesToFull: Int?
+
     var estimate: String? {
-        guard let minutesLeft, minutesLeft > 0, !plugged else { return nil }
-        let h = minutesLeft / 60
-        let m = minutesLeft % 60
+        guard present else { return nil }
+        let duration: Int?
+        if plugged {
+            duration = charging && level < 100 ? minutesToFull : nil
+        } else {
+            duration = !charging && level > 0 ? minutesLeft : nil
+        }
+        guard let minutes = duration, minutes > 0 else { return nil }
+        let h = minutes / 60
+        let m = minutes % 60
         let value = h == 0 ? "\(m) min" : (m == 0 ? "\(h) hr" : "\(h) hr \(m) min")
-        return "About \(value) left"
+        return charging ? "About \(value) to full" : "About \(value) left"
     }
     var caption: String {
         if !present { return "Power" }
         if !plugged { return "On battery" }
-        if charging { return "Charging" }
-        return level >= 100 ? "Charged" : "Plugged in"
+        if level >= 100 { return "Fully charged" }
+        return charging ? "Charging" : "Plugged in"
     }
+    var detail: String {
+        if !present { return "Battery information unavailable" }
+        if let estimate { return estimate }
+        if !plugged { return level == 0 ? "Connect your charger" : "Estimating time left…" }
+        if level >= 100 { return "Connected to power" }
+        return charging ? "Estimating time to full…" : "Not charging"
+    }
+
+    // Use a single controller snapshot so a cable change cannot mix time-to-empty
+    // from one sample with the charging state from another.
+    private static func controllerSnapshot() -> [String: Any] {
+        let battery = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+        guard battery != 0 else { return [:] }
+        defer { IOObjectRelease(battery) }
+        var properties: Unmanaged<CFMutableDictionary>?
+        guard IORegistryEntryCreateCFProperties(battery, &properties, kCFAllocatorDefault, 0) == KERN_SUCCESS
+        else { return [:] }
+        return properties?.takeRetainedValue() as? [String: Any] ?? [:]
+    }
+
+    static func reading(source: [String: Any], controller: [String: Any], now: Date = Date()) -> Battery? {
+        guard source[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
+            source[kIOPSIsPresentKey] as? Bool != false,
+            let state = source[kIOPSPowerSourceStateKey] as? String,
+            state == kIOPSBatteryPowerValue || state == kIOPSACPowerValue,
+            let current = source[kIOPSCurrentCapacityKey] as? Int, current >= 0
+        else { return nil }
+        let capacity = source[kIOPSMaxCapacityKey] as? Int ?? 100
+        guard capacity > 0 else { return nil }
+        let level = Int((100 * Double(min(capacity, current)) / Double(capacity)).rounded())
+        let plugged = state == kIOPSACPowerValue
+        let charging = source[kIOPSIsChargingKey] as? Bool == true
+        var result = Battery(
+            level: level, plugged: plugged, charging: plugged && charging && level < 100, present: true)
+        guard (!plugged && !charging && level > 0) || result.charging else { return result }
+
+        // Both sources below report minutes. The aggregate system estimate can
+        // include a UPS and was stuck at 72,000 seconds on a draining MacBook.
+        func minutes(_ raw: Any?) -> Int? {
+            guard let value = raw as? Int, (1...48 * 60).contains(value) else { return nil }
+            return value
+        }
+        let matches =
+            controller["ExternalConnected"] as? Bool == plugged
+            && controller["IsCharging"] as? Bool == charging
+        // Ignore a frozen pre-sleep sample. Some controllers omit the timestamp.
+        let fresh =
+            (controller["UpdateTime"] as? NSNumber).map {
+                (-5...180).contains(now.timeIntervalSince1970 - $0.doubleValue)
+            } ?? true
+        let hardware = matches && fresh ? controller : [:]
+        let data = hardware["BatteryData"] as? [String: Any]
+        // The per-source system field can repeat the same 20-hour reading.
+        // Only trust that value when the controller independently reports it.
+        let system = minutes(source[charging ? kIOPSTimeToFullChargeKey : kIOPSTimeToEmptyKey])
+        let fallback = system == 20 * 60 ? nil : system
+        if charging {
+            // During charger negotiation macOS explicitly marks the time as
+            // calculating (-1). The controller's initial average is still settling.
+            guard source[kIOPSTimeToFullChargeKey] as? Int != -1 else { return result }
+            // Once available, use the same charge estimate as the macOS battery menu.
+            result.minutesToFull =
+                fallback ?? minutes(hardware["AvgTimeToFull"]) ?? minutes(data?["AvgTimeToFull"])
+        } else {
+            result.minutesLeft =
+                minutes(hardware["AvgTimeToEmpty"])
+                ?? minutes(data?["AvgTimeToEmpty"])
+                ?? minutes(hardware["TimeRemaining"])
+                ?? fallback
+        }
+        return result
+    }
+
     static func read() -> Battery {
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
             let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef]
@@ -59,17 +142,9 @@ struct Battery: Equatable {
         }
         for item in list {
             guard let d = IOPSGetPowerSourceDescription(info, item)?.takeUnretainedValue() as? [String: Any],
-                d[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
-                let value = d[kIOPSCurrentCapacityKey] as? Int
+                d[kIOPSTypeKey] as? String == kIOPSInternalBatteryType
             else { continue }
-            let capacity = max(1, d[kIOPSMaxCapacityKey] as? Int ?? 100)
-            let seconds = IOPSGetTimeRemainingEstimate()
-            return Battery(
-                level: min(100, max(0, Int(round(100 * Double(min(capacity, max(0, value))) / Double(capacity))))),
-                plugged: d[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue,
-                charging: d[kIOPSIsChargingKey] as? Bool ?? false, present: true,
-                minutesLeft: seconds.isFinite && seconds > 0 && seconds < 604800
-                    ? max(1, Int((seconds / 60).rounded())) : nil)
+            if let battery = reading(source: d, controller: controllerSnapshot()) { return battery }
         }
         return Battery()
     }
@@ -81,6 +156,10 @@ struct BatterySteps {
     static let marks = [40, 30, 20, 10]
     private var previous: Battery?
     private var sent = Set<Int>()
+
+    func next(below level: Int) -> Int? {
+        Self.marks.first { $0 < level && !sent.contains($0) }
+    }
 
     mutating func sample(_ value: Battery) -> Int? {
         guard value.present, (0...100).contains(value.level) else { return nil }
@@ -100,6 +179,7 @@ struct BatterySteps {
 
 final class PowerMonitor {
     private var source: CFRunLoopSource?
+    private var detailsTimer: Timer?
     var changed: ((Battery) -> Void)?
     init() {
         let pointer = Unmanaged.passUnretained(self).toOpaque()
@@ -114,7 +194,25 @@ final class PowerMonitor {
             CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         }
     }
-    deinit { if let source { CFRunLoopSourceInvalidate(source) } }
+    // The controller can update its estimate without a percentage change or
+    // an IOPS notification. Only poll while someone is looking at the details.
+    func setDetailsVisible(_ visible: Bool) {
+        guard visible, changed != nil else {
+            detailsTimer?.invalidate()
+            detailsTimer = nil
+            return
+        }
+        guard detailsTimer == nil else { return }
+        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.changed?(.read()) }
+        timer.tolerance = 3
+        detailsTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+        changed?(.read())
+    }
+    deinit {
+        detailsTimer?.invalidate()
+        if let source { CFRunLoopSourceInvalidate(source) }
+    }
 }
 
 enum DisplayCue: String, CaseIterable, Equatable {
@@ -145,12 +243,6 @@ enum Flash: Equatable {
         default: return false
         }
     }
-    var moves: Bool {
-        switch self {
-        case .power, .previewPower, .reserve, .link, .previewTrack, .previewWork, .task: return true
-        default: return false
-        }
-    }
     var wing: CGFloat {
         switch self {
         case .power, .previewPower: return 93
@@ -168,13 +260,6 @@ enum Flash: Equatable {
 enum Face: Equatable {
     case open, record, scope, idle, hidden, playing, shelf, coding
     case flash(Flash)
-    var moves: Bool {
-        switch self {
-        case .playing, .coding: return true
-        case .flash(let value): return value.moves
-        default: return false
-        }
-    }
     var expanded: Bool { self == .open || self == .record || self == .scope }
     func size(_ n: Notch) -> CGSize {
         var wing: CGFloat
@@ -229,6 +314,7 @@ enum Option: String, CaseIterable {
 struct Shelf {
     static let limit = 5
     private(set) var urls = [URL]()
+    var full: Bool { urls.count >= Self.limit }
     /// The shelf retains local references only. It never resolves aliases or opens dropped files.
     static func accepts(_ url: URL) -> Bool {
         guard url.isFileURL, url.baseURL == nil, url.user == nil, url.password == nil,
@@ -240,12 +326,29 @@ struct Shelf {
         return (host.isEmpty || host == "localhost") && path.hasPrefix("/") && !path.hasPrefix("//")
             && !path.utf8.contains(0)
     }
+    enum Drop: String {
+        case invalid = "Use local files or folders"
+        case duplicate = "Already on shelf"
+        case full = "Shelf full · five items maximum"
+    }
+
+    mutating func insert(_ url: URL?) -> Drop? {
+        guard let url, Self.accepts(url) else { return .invalid }
+        // Compare local paths without resolving symlinks or touching the file.
+        func parts(_ file: URL) -> [Substring] {
+            file.path(percentEncoded: false).split(separator: "/").filter { $0 != "." }
+        }
+        let path = parts(url)
+        if urls.contains(where: { parts($0) == path }) { return .duplicate }
+        guard !full else { return .full }
+        urls.append(url)
+        return nil
+    }
     @discardableResult mutating func add(_ items: [URL]) -> Int {
         let old = urls.count
         for url in items {
-            if urls.count >= Self.limit { break }
-            guard Self.accepts(url), !urls.contains(url) else { continue }
-            urls.append(url)
+            if full { break }
+            _ = insert(url)
         }
         return urls.count - old
     }

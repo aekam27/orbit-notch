@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/aekam27/orbit-notch/releases/download/v4.0/Orbit-Notch-4.0-arm64.dmg"><img src="docs/images/download.svg" width="276" height="62" alt="Download Orbit Notch 4.0 for Mac, Apple silicon DMG"></a>
+  <a href="https://github.com/aekam27/orbit-notch/releases/download/v4.0.1/Orbit-Notch-4.0.1-arm64.dmg"><img src="docs/images/download.svg" width="276" height="62" alt="Download Orbit Notch 4.0.1 for Mac, Apple silicon DMG"></a>
 </p>
 
 <p align="center">
@@ -32,17 +32,19 @@ Play a song in Apple Music and the [album cover and six audio bars](docs/images/
 
 In full screen, the player stays hidden until you hover. Brief alerts and screen effects still appear over the active app.
 
+**4.0.1** includes the accessibility, battery and playback fixes from the 3.8.4 desktop build. VoiceOver can adjust volume and playback position. Battery estimates update without keeping the animation running.
+
 ## Install
 
-**Orbit 4.0 · Build 17** runs on Apple silicon Macs with macOS 14.2 or later. On a display without a notch, it uses the center of the top edge.
+**Orbit 4.0.1 · Build 21** runs on Apple silicon Macs with macOS 14.2 or later. On a display without a notch, it uses the center of the top edge.
 
-1. [Download the DMG](https://github.com/aekam27/orbit-notch/releases/download/v4.0/Orbit-Notch-4.0-arm64.dmg) and open it. You don’t need Xcode or Terminal to install.
+1. [Download the DMG](https://github.com/aekam27/orbit-notch/releases/download/v4.0.1/Orbit-Notch-4.0.1-arm64.dmg) and open it. You don’t need Xcode or Terminal to install.
 2. Drag **Orbit Notch** to **Applications** and eject the disk image.
 3. Open **Orbit Notch** from Applications. Hover at the top center of your display and click **…** to see the menu. Orbit has no Dock icon.
 
 > **First launch** · This release is ad hoc signed and lacks Apple notarization. macOS may block the first launch. If you trust the source and have verified the download, [Apple’s guide](https://support.apple.com/en-us/102445) explains when **System Settings → Privacy & Security → Open Anyway** is available. Never override a malware or damaged-app warning.
 
-[Release notes and SHA-256 checksum](https://github.com/aekam27/orbit-notch/releases/tag/v4.0) · [Build from source](#build-from-source)
+[Release notes and SHA-256 checksum](https://github.com/aekam27/orbit-notch/releases/tag/v4.0.1) · [Build from source](#build-from-source)
 
 - **Try it immediately.** Choose **Preview Animations → Play All** to see the effects without starting a song or plugging in a charger.
 - **Start at sign-in.** Choose **Open at Login**. If the menu says **Allow in Login Items…**, select it and approve Orbit in System Settings.
@@ -133,6 +135,6 @@ Orbit uses Swift, AppKit, Core Audio, and Metal. Run `./build.sh --check` for th
 
 ## License
 
-Copyright © 2026 Aekam Dhillon. Orbit Notch, including version 4.0 build 17, is free software under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`).
+Copyright © 2026 Aekam Dhillon. Orbit Notch, including version 4.0.1 build 21, is free software under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`).
 
-You can use, study, modify, and share Orbit. If you distribute a modified version, keep the notices, mark your changes, license it under GPLv3, and provide the corresponding source as the license requires. Orbit comes without warranty. The [release page](https://github.com/aekam27/orbit-notch/releases/tag/v4.0) includes the source for the downloadable app.
+You can use, study, modify, and share Orbit. If you distribute a modified version, keep the notices, mark your changes, license it under GPLv3, and provide the corresponding source as the license requires. Orbit comes without warranty. The [release page](https://github.com/aekam27/orbit-notch/releases/tag/v4.0.1) includes the source for the downloadable app.

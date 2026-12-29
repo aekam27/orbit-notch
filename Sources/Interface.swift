@@ -25,21 +25,37 @@ final class Interface {
     var sceneStart = Date.distantPast
     var accent: Ink { landscape.palette.accent }
     var power = Battery()
-    var audio = SoundLevel()
+    var batterySteps = BatterySteps()
+    var audio = SoundLevel() {
+        didSet {
+            let switched = audio.outputID != oldValue.outputID
+            if pressed == .volume && (switched || !audio.writable)
+                || pressed == .mute && (switched || !audio.canMute)
+            {
+                pressed = nil
+            }
+        }
+    }
     var player: Player? {
         didSet {
+            if player?.id != oldValue?.id {
+                switch pressed {
+                case .player, .play, .previous, .next, .visualizer, .seek: pressed = nil
+                default: break
+                }
+            }
             let changed =
                 player?.id != oldValue?.id || (oldValue?.title != nil && player?.title != oldValue?.title)
                 || (oldValue?.artist != nil && player?.artist != oldValue?.artist)
+                || (oldValue?.album != nil && player?.album != oldValue?.album)
             let now = Date()
             if changed {
                 clearHistory()
                 timeline = nil
-                pausedBands = nil
                 heldAt = nil
                 heldDuration = 0
             }
-            if player?.playing != oldValue?.playing {
+            if changed || player?.playing != oldValue?.playing {
                 if player?.playing == false {
                     heldAt = now
                     if !changed {
@@ -81,7 +97,12 @@ final class Interface {
     var frozen: LevelHistory?
     var timeline: SongPosition? {
         didSet {
-            if timeline?.identity != oldValue?.identity { cancelSeek() }
+            if let oldValue, let timeline, oldValue.identity != timeline.identity {
+                // Different recordings can have identical titles, artist and album.
+                clearHistory()
+            } else if timeline?.identity != oldValue?.identity {
+                cancelSeek()
+            }
         }
     }
     var destination: SongPosition?
@@ -89,7 +110,8 @@ final class Interface {
     var scopeStart = Date()
     var energyStart = Date()
     var canVisualize: Bool {
-        player?.music == true && (bands != nil || pausedBands != nil || scopeMode) && !reducedMotion
+        player?.music == true && Option.audio.enabled && (bands != nil || pausedBands != nil || scopeMode)
+            && !reducedMotion
             && Option.liveWaves.enabled
     }
 
@@ -116,9 +138,11 @@ final class Interface {
     func cancelSeek() {
         frozen = nil
         destination = nil
+        if pressed == .seek { pressed = nil }
     }
     func clearHistory() {
         history = LevelHistory()
+        pausedBands = nil
         cancelSeek()
     }
     var musicVisible: Bool { player?.playing == true && Option.audio.enabled }
@@ -211,6 +235,7 @@ final class Interface {
         playerDrawings.removeAll(keepingCapacity: true)
         foregroundDrawings.removeAll(keepingCapacity: true)
         hits.removeAll(keepingCapacity: true)
+        volumeRect = .zero
         let openness = max(0, min(1, (box.height - notch.depth - 2) / (notch.tall - notch.depth - 2)))
         let shape = Self.path(box, expanded: openness)
         if face == .hidden && box.width <= notch.cutout + 6 {
@@ -306,7 +331,7 @@ final class Interface {
             let value = Battery(
                 level: level, plugged: false, charging: false, present: true,
                 minutesLeft: power.level == level ? power.minutesLeft : nil)
-            Motion.reserve(value, size, elapsed(now), reducedMotion)
+            Motion.reserve(value, size, elapsed(now), reducedMotion, next: batterySteps.next(below: level))
         case .flash(.output(let device)):
             Paint.symbol("hifispeaker.fill", l - 30, y, 14, accent)
             Paint.label("Output", l - 15, y, 62, 12, .semibold, accent)
@@ -368,6 +393,8 @@ final class Interface {
         if page == .media && size.height <= notch.tall { sound(top + 79, w, now) }
         if let banner {
             let bar = Box.at(center, top + 49, w - 46, 75)
+            // Covered controls must not accept pointer or accessibility actions.
+            hits.removeAll { $0.rect.intersects(bar) }
             Paint.pill(bar, .panel, 15)
             Paint.label(banner, bar.minX + 6, bar.midY, bar.width - 12, 13, .medium, .white, .center)
         }
@@ -411,14 +438,17 @@ final class Interface {
     }
 
     private func energyBody(_ top: CGFloat, _ w: CGFloat, _ now: Date) {
+        guard power.present else {
+            Paint.label(power.detail, 20, top + 46, w - 40, 14, .medium, .secondaryText, .center)
+            return
+        }
         let age = max(0, now.timeIntervalSince(energyStart))
         let tint = Motion.energyTint(power)
         Motion.reservoir(power, Point(x: 67, y: top + 47), 39, age, still: reducedMotion)
         let left: CGFloat = 128
         Paint.label(power.caption, left, top + 22, w - left - 34, 17, .semibold)
-        let next = BatterySteps.marks.first { $0 < power.level }
-        let info = power.estimate ?? (power.plugged ? "Connected to power" : "Battery level \(power.level)%")
-        Paint.label(info, left, top + 43, w - left - 34, 13, .regular, tint)
+        let next = batterySteps.next(below: power.level)
+        Paint.label(power.detail, left, top + 43, w - left - 34, 13, .regular, tint)
         let enabled = Option.batterySteps.enabled
         let text = enabled ? (next.map { "Next alert at \($0)%" } ?? "Battery alerts on") : "Battery alerts off"
         let hot = button(

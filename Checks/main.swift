@@ -105,6 +105,35 @@ ui.appearance = Appearance()
 ui.sceneStart = .distantPast
 ui.activityStart = now
 preview("Home", .open)
+let picturePoint = ui.hits.first { $0.action == .appearance }!.rect.center
+precondition(ui.hit(picturePoint) == .appearance)
+ui.banner = "Check controls"
+preview("Banner", .open)
+precondition(ui.hit(picturePoint) == nil && !ui.hits.contains { $0.action == .appearance })
+precondition(ui.hits.contains { $0.action == .audioPage })
+ui.banner = nil
+let builtIn = ui.audio
+ui.pressed = .volume
+ui.audio.value = 0.7
+precondition(ui.pressed == .volume)
+ui.audio.outputID = 4
+precondition(ui.pressed == nil)
+ui.pressed = .mute
+ui.audio.canMute = false
+precondition(ui.pressed == nil)
+ui.audio = SoundLevel()
+precondition(ui.audio.icon != "speaker.slash.fill")
+ui.audio.muted = true
+precondition(ui.audio.icon == "speaker.slash.fill")
+ui.audio = builtIn
+ui.player = Player(id: "player-one", name: "First", playing: true)
+ui.pressed = .next
+ui.player?.title = "First song"
+precondition(ui.pressed == .next)
+ui.player = Player(id: "player-two", name: "Second", playing: true)
+precondition(ui.pressed == nil)
+ui.player = nil
+print("Banner hit testing, volume drag cancellation and external output icons passed")
 ui.page = .media
 preview("Audio", .open)
 ui.page = .today
@@ -118,6 +147,24 @@ ui.page = .energy
 ui.energyStart = now.addingTimeInterval(-2)
 ui.power = Battery(level: 32, plugged: false, charging: false, present: true, minutesLeft: 109)
 preview("Details", .open)
+ui.power = Battery(level: 30, present: true, minutesLeft: 41)
+preview("Battery30", .open)
+ui.energyStart = now.addingTimeInterval(-60)
+preview("SettledBattery", .open)
+let settled = try! Data(contentsOf: dir.appendingPathComponent("SettledBattery.png"))
+precondition(settled == (try! Data(contentsOf: dir.appendingPathComponent("Battery30.png"))))
+print("A settled battery gauge does not jump on later repaints")
+preview("AlertWithTime", .flash(.reserve(30)))
+preview("UnplugWithTime", .flash(.power))
+ui.power = Battery(level: 40, plugged: true, charging: true, present: true, minutesToFull: 78)
+preview("TimeToFull", .open)
+preview("PlugWithTime", .flash(.power))
+ui.power = Battery(level: 100, plugged: true, present: true)
+preview("Charged", .open)
+ui.power = Battery(level: 80, plugged: true, present: true)
+preview("ChargePaused", .open)
+ui.power = Battery()
+preview("NoBattery", .open)
 ui.power = Battery(level: 100, plugged: true, charging: false, present: true)
 ui.page = .today
 preview("Connected", .flash(.link("AirPods Pro", "airpodspro", true)))
@@ -182,6 +229,14 @@ precondition(cancel == nil && ui.destination == nil)
 ui.seekPreview(ui.plot.center, begin: true)
 ui.timeline = SongPosition(identity: "another", duration: 191, seconds: 0, sampled: now, playing: true)
 precondition(ui.releaseSeek(ui.plot.center) == nil)
+precondition(!ui.history.hasSignal)
+ui.player?.album = "Album one"
+ui.history.push(initial, at: 1)
+ui.seekPreview(ui.plot.center, begin: true)
+precondition(ui.destination != nil && ui.history.hasSignal)
+ui.player?.album = "Album two"
+precondition(ui.timeline == nil && ui.destination == nil && !ui.history.hasSignal)
+print("Track ID and album changes clear the previous song time, drag and waveform")
 ui.history.push(MusicBands(), at: 10.0)
 precondition(!ui.history.hasSignal && ui.history[2] == MusicBands())
 ui.page = .today
@@ -196,9 +251,15 @@ let files = ["Brief.pdf", "Photos.zip", "Notes.txt", "Picture.png", "Slides.pptx
 }
 precondition(ui.shelf.add(files) == 5)
 precondition(ui.shelf.add(files) == 0)
+precondition(ui.shelf.insert(files.last) == .full)
 preview("Shelf", .open)
 ui.shelf.forget(files[1])
 precondition(ui.shelf.urls.count == 4)
+ui.shelf.clear()
+precondition(ui.shelf.insert(URL(string: "file:///tmp/A%20B")) == nil)
+precondition(ui.shelf.insert(URL(string: "file://localhost/tmp/./A%20B/")) == .duplicate)
+precondition(ui.shelf.insert(URL(string: "https://example.invalid/file")) == .invalid)
+precondition(ui.shelf.urls.count == 1)
 ui.shelf.clear()
 precondition(ui.shelf.urls.isEmpty)
 for face in [Face.idle, .open, .playing, .hidden] {

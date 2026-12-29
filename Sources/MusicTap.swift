@@ -167,7 +167,9 @@ final class MusicMeter {
     static let historyRate = 32.0
     enum Cadence { case hidden, compact, expanded }
     private var cadence = Cadence.compact
+    private var stalled = false
     var sampleInterval: TimeInterval? {
+        if stalled && cadence != .expanded { return 0.25 }
         switch cadence {
         case .hidden: return 1 / Self.historyRate
         case .compact: return 1 / 60
@@ -205,6 +207,7 @@ final class MusicMeter {
 
     func pause() {
         guard route != nil, !suspended else { return }
+        stalled = false
         suspended = true
         generation += 1
         let token = generation
@@ -232,6 +235,7 @@ final class MusicMeter {
     }
 
     private func connect(_ target: MusicRoute?) {
+        stalled = false
         retry?.cancel()
         retry = nil
         dispose?.cancel()
@@ -315,6 +319,10 @@ final class MusicMeter {
         let now = ProcessInfo.processInfo.systemUptime
         let totals = input.read()
         if totals.samples > 0 {
+            if stalled {
+                stalled = false
+                scheduleSamples()
+            }
             lastBuffer = now
             retry?.cancel()
             retry = nil
@@ -325,7 +333,15 @@ final class MusicMeter {
             // columns into the history or erase the last usable shape.
             if now - lastBuffer > 0.48 {
                 stableSince = nil
-                recover()
+                if reconnects < 3 {
+                    recover()
+                } else if !stalled {
+                    // The stream is open but has delivered no frames even after
+                    // reconnecting. Probe occasionally until a real buffer arrives.
+                    stalled = true
+                    state = .quiet
+                    scheduleSamples()
+                }
             }
             if now - lastSignal > 3 { state = .quiet }
             return

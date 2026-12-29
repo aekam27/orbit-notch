@@ -186,10 +186,9 @@ private final class SessionObserver {
                 current.cancel()
                 self.watches[path] = nil
                 self.order.removeAll { $0 == path }
-                self.watch(path)
-            } else {
-                self.changed(path)
             }
+            // Reopen an atomic replacement, or retire just this session if it vanished.
+            self.changed(path)
         }
         source.setCancelHandler { close(fd) }
         if order.count >= 48 { watches.removeValue(forKey: order.removeFirst())?.cancel() }
@@ -200,7 +199,14 @@ private final class SessionObserver {
 
     private func changed(_ path: String) {
         watch(path)
-        guard let event = files?.event(at: path) else { return }
+        let event: TaskSignals.Event
+        if let next = files?.event(at: path) {
+            event = next
+        } else if watches[path] == nil, running[path] != nil {
+            event = .stopped
+        } else {
+            return
+        }
         if event == .working {
             let first = running.isEmpty
             guard running.count < 256 || running[path] != nil else { return }

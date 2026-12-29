@@ -58,9 +58,11 @@ struct SoundLevel: Equatable {
     var muted = false
     var writable = false
     var canMute = false
+    var outputID: AudioObjectID = 0
     var visible: CGFloat { muted ? 0 : value }
     var percent: Int { Int((visible * 100).rounded()) }
     var icon: String {
+        if !writable && !muted { return "speaker.wave.2.fill" }
         if percent == 0 { return "speaker.slash.fill" }
         if percent < 34 { return "speaker.wave.1.fill" }
         if percent < 67 { return "speaker.wave.2.fill" }
@@ -106,8 +108,7 @@ final class AudioMonitor: NSObject {
         cachedRoute = nil
     }
     private var blocked = false
-    private var musicSignalled = false
-    private var musicPause = Date.distantPast
+    private var musicPauseUntil: TimeInterval = 0
     private var core = [AudioSubscription]()
     private var device = [AudioSubscription]()
     private var processes = [AudioObjectID: AudioSubscription]()
@@ -122,8 +123,7 @@ final class AudioMonitor: NSObject {
             guard let self, var p = self.player, p.music else { return }
             p.playing = playing
             if !playing {
-                self.musicSignalled = false
-                self.musicPause = Date()
+                self.musicPauseUntil = ProcessInfo.processInfo.systemUptime + 1.4
             }
             if let info {
                 let different = p.title != info.title || p.artist != info.artist || p.album != info.album
@@ -204,16 +204,21 @@ final class AudioMonitor: NSObject {
     }
 
     private func readLevel() {
-        var updated = SoundLevel()
+        var updated = SoundLevel(outputID: output)
         if output != 0 {
             updated.device = DisplayText.clean(string(output, kAudioObjectPropertyName)) ?? "Sound Output"
+            // Some external outputs expose mute but no software volume scalar.
+            if let mute = number(output, kAudioDevicePropertyMute, outputScope) {
+                updated.muted = mute == 1
+                updated.canMute = canSet(output, kAudioDevicePropertyMute)
+            }
         }
         if output != 0, let bits = number(output, volumeProperty, outputScope) {
             let volume = Float(bitPattern: bits)
-            updated.value = volume.isFinite ? max(0, min(1, CGFloat(volume))) : 0
-            updated.writable = canSet(output, volumeProperty)
-            updated.canMute = canSet(output, kAudioDevicePropertyMute)
-            updated.muted = number(output, kAudioDevicePropertyMute, outputScope) == 1
+            if volume.isFinite {
+                updated.value = max(0, min(1, CGFloat(volume)))
+                updated.writable = canSet(output, volumeProperty)
+            }
         }
         guard level != updated else { return }
         level = updated
@@ -254,12 +259,12 @@ final class AudioMonitor: NSObject {
         schedulePlaying()
     }
 
-    private func schedulePlaying() {
+    private func schedulePlaying(after delay: Double = 0.15) {
         // Ignore very short UI sounds, and allow helpers to settle on a device change.
         selection?.cancel()
         let task = DispatchWorkItem { [weak self] in self?.refreshPlaying() }
         selection = task
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: task)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: task)
     }
 
     private func identify(_ object: AudioObjectID) -> NSRunningApplication? {
@@ -278,6 +283,16 @@ final class AudioMonitor: NSObject {
         return matches.max(by: { ($0.bundleIdentifier?.count ?? 0) < ($1.bundleIdentifier?.count ?? 0) })
     }
 
+    // Keep a newly opened, paused player in the monitor so the next output
+    // refresh does not immediately clear the player shown in the notch.
+    func musicOpened(_ app: NSRunningApplication) {
+        guard player == nil else { return }
+        player = Player(
+            id: MusicIdentity.identifier, name: app.localizedName ?? "Music", icon: app.icon,
+            playing: false)
+        playerChanged?(player)
+    }
+
     func refreshPlaying() {
         cachedRoute = nil
         var active = [String: NSRunningApplication]()
@@ -289,10 +304,16 @@ final class AudioMonitor: NSObject {
         live.removeAll { active[$0] == nil }
         live.append(contentsOf: active.keys.sorted().filter { !live.contains($0) })
         let music = MusicIdentity.identifier
-        if musicSignalled, let running = MusicIdentity.current {
-            active[music] = running
+        // A "Playing" notification can outlive the audio stream. Only a live
+        // output can win selection. Ignore the short tail after a pause.
+        let remaining = musicPauseUntil - ProcessInfo.processInfo.systemUptime
+        if active[music] == nil {
+            musicPauseUntil = 0
+        } else if remaining > 0 {
+            active[music] = nil
+            // A quick resume may be the final output event we receive.
+            schedulePlaying(after: remaining + 0.02)
         }
-        if Date().timeIntervalSince(musicPause) < 1.4 { active[music] = nil }
         let chosen = active[music] != nil ? music : live.last(where: { active[$0] != nil })
         if let id = chosen, let app = active[id] {
             var item =
@@ -337,7 +358,7 @@ final class AudioMonitor: NSObject {
         metadata[id] = nil
         if id == MusicIdentity.identifier {
             cachedRoute = nil
-            musicSignalled = false
+            musicPauseUntil = 0
             artwork.stop()
         }
         if player?.id == id {
@@ -385,17 +406,18 @@ final class AudioMonitor: NSObject {
                         && number($0, kAudioProcessPropertyIsRunningOutput) == 1
                 })
             {
-                musicPause = .distantPast
-                musicSignalled = false
+                musicPauseUntil = 0
                 metadata[id] = item
                 schedulePlaying()
                 return
             }
-            musicSignalled = item.playing
-            musicPause = item.playing ? .distantPast : Date()
+            musicPauseUntil = item.playing ? 0 : ProcessInfo.processInfo.systemUptime + 1.4
         }
         metadata[id] = item
-        if !item.music && musicSignalled { return }
+        if !item.music && player?.music == true && player?.playing == true {
+            schedulePlaying()
+            return
+        }
         if item.playing || player?.id == id || player == nil {
             player = item
             syncArtwork(changed: !same || previous?.playing != item.playing)
