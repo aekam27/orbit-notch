@@ -24,7 +24,18 @@
   </picture>
 </p>
 
-**New in 4.0.4** · [Watch the 25-second preview](https://www.dontcare.in/projects/orbit-notch#seasonal-effects) · [Download the video](https://github.com/aekam27/orbit-notch/releases/download/v4.0.4/Orbit-Notch-4.0.4-Seasons.mp4)
+**New in 4.0.4** · [Watch the 44-second preview](https://www.dontcare.in/projects/orbit-notch#seasonal-effects) · [Download the MP4](https://github.com/aekam27/orbit-notch/releases/download/v4.0.4/Orbit-Notch-4.0.4-Seasons.mp4)
+
+Plug in MagSafe and snowflakes, petals, sunlight or maple leaves travel from the port to the camera. Unplug it and they travel back. Each chapter starts with both animations, followed by lid opening, unlock and a closer look at the notch.
+
+<a href="https://www.dontcare.in/projects/orbit-notch#seasonal-effects">
+  <picture>
+    <source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/magsafe-motion.webp">
+    <img src="docs/images/magsafe.webp" width="100%" alt="Watch MagSafe charging and unplugging in winter, spring, summer and autumn">
+  </picture>
+</a>
+
+[Winter 0:00](https://www.dontcare.in/media/orbit-notch/seasons-power-4.0.4.mp4#t=0) · [Spring 0:11](https://www.dontcare.in/media/orbit-notch/seasons-power-4.0.4.mp4#t=11) · [Summer 0:22](https://www.dontcare.in/media/orbit-notch/seasons-power-4.0.4.mp4#t=22) · [Autumn 0:33](https://www.dontcare.in/media/orbit-notch/seasons-power-4.0.4.mp4#t=33)
 
 Open the lid in winter and a gust of snow rises from the hinge. Unlock an awake Mac in autumn and maple leaves spiral into the camera. All four seasons and six holidays have their own [screen effects](GUIDE.md#screen-effects) and details for music, Bluetooth, Codex, file drops and alerts. **Classic** keeps the original lightning and aurora.
 
