@@ -51,10 +51,28 @@ final class NotchPanel: NSPanel {
 }
 
 private final class AccessibleAction: NSAccessibilityElement {
-    var pressed: (() -> Void)?
-    override func accessibilityPerformPress() -> Bool {
-        guard let pressed else { return false }
-        pressed()
+    var pressed: (() -> Bool)?
+    override func accessibilityPerformPress() -> Bool { pressed?() ?? false }
+}
+
+// Each adjustment uses the current value, even when an assistive client keeps
+// the same element across several frames of playback.
+private final class AccessibleSlider: NSAccessibilityElement {
+    var read: () -> Double? = { nil }
+    var write: (Double) -> Bool = { _ in false }
+    var describe: (Double) -> String = { _ in "" }
+    private let step = 5.0
+    override func accessibilityValue() -> Any? { read() }
+    override func accessibilityValueDescription() -> String? { read().map(describe) }
+    override func setAccessibilityValue(_ value: Any?) {
+        guard let number = value as? NSNumber else { return }
+        _ = adjust(number.doubleValue)
+    }
+    override func accessibilityPerformIncrement() -> Bool { read().map { adjust($0 + step) } ?? false }
+    override func accessibilityPerformDecrement() -> Bool { read().map { adjust($0 - step) } ?? false }
+    private func adjust(_ value: Double) -> Bool {
+        guard value.isFinite, write(value) else { return false }
+        NSAccessibility.post(element: self, notification: .valueChanged)
         return true
     }
 }
@@ -269,21 +287,99 @@ final class Surface: NSView, NSDraggingSource {
     }
     required init?(coder: NSCoder) { return nil }
 
+    private func slider(_ action: Action) -> AccessibleSlider {
+        let element = AccessibleSlider()
+        element.setAccessibilityRole(.slider)
+        element.setAccessibilityMinValue(0)
+        if action == .volume {
+            let device = ui.audio.outputID
+            element.setAccessibilityLabel("Volume")
+            element.setAccessibilityMaxValue(100)
+            element.read = { [weak ui] in
+                guard let ui, ui.audio.outputID == device, ui.audio.writable else { return nil }
+                return Double(ui.audio.percent)
+            }
+            element.describe = { "\(Int($0))%" }
+            element.write = { [weak self] value in
+                guard let self, let orbit = self.orbit, self.hasControl(.volume),
+                    self.ui.audio.outputID == device, self.ui.audio.writable
+                else { return false }
+                orbit.commitVolume(min(100, max(0, value)) / 100)
+                return true
+            }
+        } else if let track = ui.timeline {
+            element.setAccessibilityLabel("Playback position")
+            element.setAccessibilityMaxValue(track.duration)
+            element.read = { [weak ui] in
+                guard let now = ui?.timeline, now.identity == track.identity else { return nil }
+                return now.current(Date())
+            }
+            element.describe = { "\(SongPosition.label($0)) of \(SongPosition.label(track.duration))" }
+            element.write = { [weak self] value in
+                guard let self, let orbit = self.orbit, self.hasControl(.seek),
+                    var now = self.ui.timeline, now.identity == track.identity
+                else { return false }
+                now.seconds = min(max(0, value), max(0, now.duration - 0.1))
+                now.sampled = Date()
+                orbit.commitSeek(now)
+                return true
+            }
+        }
+        return element
+    }
+
+    private func hasControl(_ action: Action, help: String? = nil) -> Bool {
+        guard !transitioning, window?.isVisible == true else { return false }
+        displayIfNeeded()
+        return ui.hits.contains { $0.action == action && (help == nil || $0.help == help) }
+    }
+
     override func accessibilityChildren() -> [Any]? {
         guard let window else { return [] }
-        return ui.hits.map { hit in
+        let output = ui.audio.outputID
+        let player = ui.player?.id
+        return ui.hits.map { hit -> NSAccessibilityElement in
+            let frame = window.convertToScreen(convert(hit.rect, to: nil))
+            if hit.action == .volume || hit.action == .seek {
+                let control = slider(hit.action)
+                control.setAccessibilityParent(self)
+                control.setAccessibilityFrame(frame)
+                return control
+            }
             let element = AccessibleAction()
             element.setAccessibilityParent(self)
             element.setAccessibilityRole(.button)
             element.setAccessibilityLabel(hit.help)
-            element.setAccessibilityFrame(window.convertToScreen(convert(hit.rect, to: nil)))
-            element.pressed = { [weak self] in self?.orbit?.act(hit.action) }
+            if hit.action == .energyPage, face.expanded && ui.power.present {
+                element.setAccessibilityValue("\(ui.power.level)%, \(ui.power.caption), \(ui.power.detail)")
+            }
+            element.setAccessibilityFrame(frame)
+            element.pressed = { [weak self] in
+                // VoiceOver can retain a control after the underlying page changes.
+                guard let self, let orbit = self.orbit, self.hasControl(hit.action, help: hit.help)
+                else { return false }
+                switch hit.action {
+                case .mute: guard self.ui.audio.outputID == output else { return false }
+                case .player, .play, .previous, .next, .visualizer:
+                    guard self.ui.player?.id == player else { return false }
+                default: break
+                }
+                orbit.act(hit.action)
+                return true
+            }
             return element
         }
     }
     override func draw(_ dirtyRect: NSRect) {
         NSGraphicsContext.current?.cgContext.clear(dirtyRect)
         ui.draw(in: bounds, face: face, opacity: opacity, separatePlayback: !playback.isHidden && ui.banner == nil)
+        if let action = ui.hovered {
+            let help = ui.hits.first { $0.action == action }?.help
+            if toolTip != help { toolTip = help }
+            if help == nil { ui.hovered = nil }
+        } else if toolTip != nil {
+            toolTip = nil
+        }
         if !playback.isHidden { playback.needsDisplay = true }
         if !foreground.isHidden { foreground.needsDisplay = true }
     }
@@ -349,7 +445,7 @@ final class Surface: NSView, NSDraggingSource {
     }
     private func changeVolume(_ p: Point) {
         guard ui.volumeRect.width > 0 else { return }
-        orbit?.audio.setVolume((p.x - ui.volumeRect.minX) / ui.volumeRect.width)
+        orbit?.commitVolume((p.x - ui.volumeRect.minX) / ui.volumeRect.width)
     }
     override func mouseUp(with event: NSEvent) {
         guard let original = ui.pressed else { return }
@@ -400,17 +496,25 @@ final class Surface: NSView, NSDraggingSource {
         guard !sending, sender.draggingSourceOperationMask.contains(.copy),
             sender.draggingPasteboard.availableType(from: [.fileURL]) != nil
         else { return [] }
+        guard !ui.shelf.full else {
+            orbit?.message(Shelf.Drop.full.rawValue)
+            return []
+        }
         ui.receiving = true
         orbit?.expand(shelf: true)
         needsDisplay = true
         return .copy
     }
-    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { ui.receiving ? .copy : [] }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        ui.receiving && !ui.shelf.full && sender.draggingSourceOperationMask.contains(.copy) ? .copy : []
+    }
     override func draggingExited(_ sender: NSDraggingInfo?) {
         ui.receiving = false
         needsDisplay = true
     }
-    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { ui.receiving }
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        draggingUpdated(sender) == .copy
+    }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         ui.receiving = false
         return receiveFiles(sender.draggingPasteboard)
@@ -418,16 +522,23 @@ final class Surface: NSView, NSDraggingSource {
     func receiveFiles(_ board: NSPasteboard) -> Bool {
         guard let items = board.pasteboardItems else { return false }
         var count = 0
+        var issue: Shelf.Drop?
         for item in items {
-            if ui.shelf.urls.count == Shelf.limit { break }
-            guard let raw = item.string(forType: .fileURL), raw.utf8.count <= 16384,
-                let url = URL(string: raw)
-            else { continue }
-            count += ui.shelf.add([url])
+            let url = item.string(forType: .fileURL).flatMap { raw in
+                raw.utf8.count <= 16384 ? URL(string: raw) : nil
+            }
+            if let failure = ui.shelf.insert(url) {
+                if failure == .full {
+                    issue = .full
+                    break
+                }
+                if issue == nil || failure == .invalid { issue = failure }
+            } else {
+                count += 1
+            }
         }
-        if count < items.count {
-            orbit?.message(
-                ui.shelf.urls.count >= Shelf.limit ? "Shelf full · five files maximum" : "Already on shelf")
+        if let issue {
+            orbit?.message(issue.rawValue)
         } else if count > 0 {
             orbit?.flash(.files(count), seconds: 1.8)
         }

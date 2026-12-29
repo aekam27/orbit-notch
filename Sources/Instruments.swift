@@ -14,13 +14,15 @@ extension Motion {
 
     // The outer scale shows the precise value. The meniscus inside settles
     // as the circle lands, with two layers of liquid moving at different speeds.
+    static let reservoirDuration = 1.6
     static func reservoir(
         _ status: Battery, _ center: Point, _ radius: CGFloat, _ age: Double, still: Bool = false
     ) {
+        let age = min(age, reservoirDuration)
         let c = energyTint(status)
         let fraction = CGFloat(status.level) / 100
         let progress = still ? 1 : smooth((age - 0.08) / 0.72)
-        let scale = still ? 1 : (1 - 0.24 * exp(-6 * age) * cos(11 * age))
+        let scale = still || age >= reservoirDuration ? 1 : (1 - 0.24 * exp(-6 * age) * cos(11 * age))
         let r = radius * scale
         let f = min(1, fraction + (1 - progress) * (status.plugged ? -min(fraction, 0.17) : 0.12))
         let t = still ? 1.7 : age
@@ -56,7 +58,8 @@ extension Motion {
                 if (a - sin(a) * cos(a)) / .pi < f { lo = a } else { hi = a }
             }
             let line = center.y + cos((lo + hi) / 2) * inner
-            let amplitude = min(1, min(f, 1 - f) * 9) * (1.65 + 3.2 * (1 - progress))
+            let settling = still ? 0 : 1 - smooth((age - 0.8) / (reservoirDuration - 0.8))
+            let amplitude = min(1, min(f, 1 - f) * 9) * (1.65 + 3.2 * (1 - progress)) * settling
             for j in 0..<2 {
                 let back = j == 0
                 let path = NSBezierPath()
@@ -80,13 +83,21 @@ extension Motion {
             }
             glow(Point(x: circle.minX + inner * 0.54, y: circle.minY + 1), inner, c, 0.15)
             let contrast: Ink = f > 0.58 ? Ink(white: 0, alpha: 0.82) : .white
-            Paint.symbol(
-                status.plugged ? "bolt.fill" : "laptopcomputer", center.x, center.y,
-                status.plugged ? inner * 0.74 : inner * 0.63, contrast, .medium)
+            let symbol: String
+            if !status.plugged {
+                symbol = "laptopcomputer"
+            } else if status.charging {
+                symbol = "bolt.fill"
+            } else {
+                symbol = status.level >= 100 ? "checkmark" : "powerplug.fill"
+            }
+            // Align to quarter points to reuse symbols as the dial springs into place.
+            let size = (inner * (status.plugged ? 0.74 : 0.63) * 4).rounded() / 4
+            Paint.symbol(symbol, center.x, center.y, size, contrast, .medium)
         }
     }
 
-    static func reserve(_ status: Battery, _ size: CGSize, _ age: Double, _ still: Bool) {
+    static func reserve(_ status: Battery, _ size: CGSize, _ age: Double, _ still: Bool, next: Int?) {
         let w = size.width
         let top = size.height - 62
         let tint = energyTint(status)
@@ -94,7 +105,6 @@ extension Motion {
         let shift = (1 - smooth((t - 0.1) / 0.35)) * 9
         let amount = status.level
         let title = amount <= 10 ? "Plug in soon" : (amount <= 20 ? "Low battery" : "On battery")
-        let next = BatterySteps.marks.first { $0 < amount }
         let detail = status.estimate ?? next.map { "Next alert at \($0)%" } ?? "Connect your charger"
         reservoir(status, Point(x: 58, y: size.height / 2 - 1), 33, t, still: still)
         Paint.label("\(amount)%", w - 99, top / 2 + 1, 51, 14, .semibold, tint, .right, digits: true)
@@ -194,9 +204,40 @@ extension Motion {
         return Point(x: cos(angle), y: sin(angle))
     }
 
+    static func turntable(
+        _ c: Point, _ art: Cover?, _ frame: MusicBands, _ time: Double, _ open: CGFloat, _ hot: Bool
+    ) {
+        // Composite the record and its light as a single small image. Shading
+        // and blending each path directly into a wide-color window is costly.
+        guard let destination = NSGraphicsContext.current?.cgContext else { return }
+        let scale = abs(destination.convertToDeviceSpace(CGSize(width: 1, height: 0)).width)
+        let radius: CGFloat = 103
+        let pixels = ceil(2 * radius * scale)
+        guard (1...1024).contains(pixels) else { return drawTurntable(c, art, frame, time, open, hot) }
+        let side = Int(pixels)
+        guard
+            let buffer = CGContext(
+                data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return drawTurntable(c, art, frame, time, open, hot) }
+        buffer.translateBy(x: 0, y: CGFloat(side))
+        buffer.scaleBy(x: scale, y: -scale)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: buffer, flipped: true)
+        drawTurntable(Point(x: radius, y: radius), art, frame, time, open, hot)
+        NSGraphicsContext.restoreGraphicsState()
+        guard let disc = buffer.makeImage() else { return drawTurntable(c, art, frame, time, open, hot) }
+        destination.saveGState()
+        destination.translateBy(x: c.x, y: c.y)
+        destination.scaleBy(x: 1, y: -1)
+        destination.draw(disc, in: .at(0, 0, radius * 2, radius * 2))
+        destination.restoreGState()
+    }
+
     // Each third of the ring walks from bass to treble and back again. Its
     // geometry has no clock-driven noise. Silence leaves a compact, even rim.
-    static func turntable(
+    private static func drawTurntable(
         _ c: Point, _ art: Cover?, _ frame: MusicBands, _ time: Double, _ open: CGFloat, _ hot: Bool
     ) {
         let tint = art?.accent ?? ice

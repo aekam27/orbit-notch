@@ -11,6 +11,7 @@ final class Orbit: NSObject {
     private let song = SongClock()
     private let monitoring: Bool
     var commitSeek: (SongPosition) -> Void = { _ in }
+    var commitVolume: (CGFloat) -> Void = { _ in }
     private let displays = DisplayMonitor()
     private var desktop = DesktopArrival()
     private var arrival: DispatchWorkItem?
@@ -42,12 +43,12 @@ final class Orbit: NSObject {
     var lightningEffect: ((ChargingPort, Bool) -> TimeInterval?)?
     private var powerCard: DispatchWorkItem?
 
-    private var batterySteps = BatterySteps()
     private var pendingBattery = false
     private(set) var isOpen = false
     private var showingMenu = false
     private var pauseGrace: DispatchWorkItem?
     private let presentation: PanelPresentation
+    var drawingFrames: Bool { presentation.drawingFrames }
     private var suppressHover = false
     private var closeAfter = Date.distantPast
     private var event: Flash?
@@ -65,27 +66,31 @@ final class Orbit: NSObject {
     func observeActivities() {
         observeDisplays()
         accessories.signal = { [weak self] name, icon, connected in
-            DispatchQueue.main.async {
-                guard let self, Option.bluetooth.enabled else { return }
-                self.flash(.link(name, icon, connected), seconds: 2.9)
-            }
+            guard let self, Option.bluetooth.enabled else { return }
+            self.flash(.link(name, icon, connected), seconds: 2.9)
         }
-        tasks.status = { [weak self] status in
-            guard let self, Option.codex.enabled else { return }
-            self.ui.coding = status == .working
-            if status == .working {
-                if !self.isOpen && self.event == nil && self.desired != .coding {
-                    self.flash(.previewWork, seconds: 1.75)
-                } else {
-                    self.refresh()
-                }
-            } else {
-                self.flash(.task(status == .done), seconds: 2.55)
-            }
-        }
+        tasks.status = { [weak self] status in self?.taskChanged(status) }
         if Option.codex.enabled { tasks.start() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             if Option.bluetooth.enabled { self?.accessories.start() }
+        }
+    }
+
+    func taskChanged(_ status: TaskSignals.Event) {
+        guard Option.codex.enabled else { return }
+        ui.coding = status == .working
+        if status == .working {
+            if !previewing, case .task = event {
+                clearFlash()
+                showPendingBattery()
+            }
+            if !isOpen && event == nil && desired != .coding {
+                flash(.previewWork, seconds: 1.75)
+            } else {
+                refresh()
+            }
+        } else {
+            flash(.task(status == .done), seconds: 2.55)
         }
     }
 
@@ -123,13 +128,13 @@ final class Orbit: NSObject {
             list = [all[index]]
         }
         stopPreview()
+        if case .reserve = event { pendingBattery = true }
+        previewing = true
         if isOpen { fold(manual: true) }
-        expiration?.cancel()
+        clearFlash()
         powerCard?.cancel()
         powerCard = nil
-        event = nil
         refresh()
-        previewing = true
         var delay = 0.0
         for (_, sample, duration) in list {
             let job = DispatchWorkItem { [weak self] in
@@ -177,7 +182,7 @@ final class Orbit: NSObject {
         audio = AudioMonitor(monitor: monitor)
         ui = Interface(notch)
         ui.power = .read()
-        _ = batterySteps.sample(ui.power)
+        _ = ui.batterySteps.sample(ui.power)
         if monitoring { ports.observe(plugged: ui.power.plugged) }
         ui.audio = audio.level
         ui.player = audio.player
@@ -199,6 +204,7 @@ final class Orbit: NSObject {
             }
             song.problem = { [weak self] text in self?.message(text) }
             commitSeek = { [weak self] target in self?.song.commit(target) }
+            commitVolume = { [weak self] value in self?.audio.setVolume(value) }
         }
         panel.contentView = surface
         effects.landscape = ui.landscape
@@ -210,7 +216,12 @@ final class Orbit: NSObject {
                     self, selector: #selector(calendarChanged), name: name, object: nil)
             }
         }
-        if monitor { power.changed = { [weak self] in self?.batteryChanged($0) } }
+        if monitor {
+            power.changed = { [weak self] next in
+                guard let self, self.ui.power != next else { return }
+                self.batteryChanged(next)
+            }
+        }
         audio.volumeChanged = { [weak self] value in
             guard let self else { return }
             self.applyOutput(value)
@@ -285,7 +296,6 @@ final class Orbit: NSObject {
         stopLockCheck()
         pauseDisplayFeedback()
         song.follow(nil)
-        if case .reserve = event, !previewing { pendingBattery = true }
         meter.follow(nil)
     }
     @objc private func wakeMeter() {
@@ -316,8 +326,12 @@ final class Orbit: NSObject {
         if current != ui.notch || ui.reducedMotion { effects.stop() }
         ui.notch = current
         checkSpace()
-        batteryChanged(.read())
-        audio.refreshPlaying()
+        // A display reconfiguration must not replace a simulated player or
+        // battery with the host's state in the offline desktop checks.
+        if monitoring {
+            batteryChanged(.read())
+            audio.refreshPlaying()
+        }
         refresh(animated: false)
         panel.reveal()
     }
@@ -326,8 +340,7 @@ final class Orbit: NSObject {
         powerCard?.cancel()
         powerCard = nil
         if event?.powerDetails == true {
-            expiration?.cancel()
-            event = nil
+            clearFlash()
             refresh(animated: false)
         }
         let port = preview ? ports.selected : ports.path(connected: connected)
@@ -354,37 +367,54 @@ final class Orbit: NSObject {
         }
     }
 
+    private func cancelBatteryAlerts() {
+        pendingBattery = false
+        if case .reserve = event, !previewing {
+            clearFlash()
+            refresh()
+        }
+    }
+
     func batteryChanged(_ next: Battery) {
         let before = ui.power
         ui.power = next
-        let crossed = batterySteps.sample(next)
-        if next.present && monitoring && (before.plugged != next.plugged || !before.present) {
+        if !next.present {
+            powerCard?.cancel()
+            powerCard = nil
+            if !previewing && event?.powerDetails == true { clearFlash() }
+            refresh()
+            return
+        }
+        let crossed = ui.batterySteps.sample(next)
+        if monitoring && (before.plugged != next.plugged || !before.present) {
             ports.observe(plugged: next.plugged)
         }
-        if next.plugged || next.charging || !Option.batterySteps.enabled {
-            pendingBattery = false
-            if case .reserve = event, !previewing {
-                expiration?.cancel()
-                event = nil
-                refresh()
-            }
+        if next.plugged || next.charging || next.level > 40 || !Option.batterySteps.enabled {
+            cancelBatteryAlerts()
         } else if crossed != nil {
+            // A jump across another threshold supersedes the earlier card.
+            if case .reserve = event, !previewing { clearFlash() }
             pendingBattery = true
+        } else if case .reserve(let level) = event, !previewing, level != next.level {
+            // Keep the original expiry for ordinary percentage changes.
+            event = .reserve(next.level)
+            refresh()
         }
-        if Option.charging.enabled && next.present && before.present {
+        if Option.charging.enabled && before.present {
             if next.plugged != before.plugged {
                 stopPreview()
                 presentPower(connected: next.plugged, preview: false)
-            } else if next.level == 100 && before.level != 100 && powerCard == nil {
+            } else if next.plugged && next.level == 100 && before.level != 100 && powerCard == nil {
                 flash(.power, seconds: 2.4)
             }
         }
         showPendingBattery()
+        if !before.present { refresh() }
         surface.needsDisplay = true
     }
     private func showPendingBattery() {
         guard pendingBattery, !desktop.blocked, !isOpen, !showingMenu, !previewing,
-            event == nil, ui.power.present, !ui.power.plugged
+            event == nil, powerCard == nil, ui.power.present, !ui.power.plugged
         else { return }
         pendingBattery = false
         guard Option.batterySteps.enabled && ui.power.level <= 40 else { return }
@@ -444,11 +474,13 @@ final class Orbit: NSObject {
         // the cutout until expiry, without opening the dashboard underneath.
         if let event, !desktop.blocked { return .flash(event) }
         if fullScreen { return .hidden }
-        if (ui.musicVisible || pauseGrace != nil) && ui.player?.music == true { return .playing }
+        if (ui.musicVisible || (pauseGrace != nil && Option.audio.enabled)) && ui.player?.music == true {
+            return .playing
+        }
         if ui.musicVisible { return .playing }
         if ui.coding { return .coding }
         if !ui.shelf.urls.isEmpty { return .shelf }
-        return Option.idle.enabled ? .idle : .hidden
+        return Option.idle.enabled && ui.power.present ? .idle : .hidden
     }
 
     func refresh(animated: Bool = true) {
@@ -468,6 +500,7 @@ final class Orbit: NSObject {
             }
         }
         presentation.show(target, animated: animated, fullScreen: fullScreen, blocked: desktop.blocked)
+        power.setDetailsVisible(isOpen && ui.page == .energy && !desktop.blocked)
         scheduleArrival()
     }
 
@@ -476,7 +509,7 @@ final class Orbit: NSObject {
         let canMeter =
             ui.player?.music == true && Option.audio.enabled && Option.liveWaves.enabled && !ui.reducedMotion
         if !canMeter {
-            if ui.bands != nil || ui.scopeMode {
+            if ui.bands != nil || ui.scopeMode || ui.pausedBands != nil || ui.history.hasSignal {
                 ui.clearHistory()
                 ui.scopeMode = false
             }
@@ -504,6 +537,12 @@ final class Orbit: NSObject {
     }
 
     // MARK: - Temporary notifications
+    private func clearFlash() {
+        expiration?.cancel()
+        expiration = nil
+        event = nil
+    }
+
     func flash(_ value: Flash, seconds: Double) {
         if desktop.blocked || previewing { return }
         if case .reserve = event, value != .power { return }
@@ -527,6 +566,10 @@ final class Orbit: NSObject {
             return
         }
         noticeEnd?.cancel()
+        ui.pressed = nil
+        ui.cancelSeek()
+        ui.hovered = nil
+        surface.toolTip = nil
         ui.banner = text
         surface.needsDisplay = true
         closeAfter = Date().addingTimeInterval(1.4)
@@ -538,20 +581,22 @@ final class Orbit: NSObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: work)
     }
     // MARK: - Hover and collapse
+    private var canHover: Bool {
+        !desktop.blocked && !previewing && !showingMenu && !isOpen && !suppressHover
+            && event?.powerDetails != true
+    }
+
     func entered() {
         if fullScreen {
             // Events hitting a visible alert go to Orbit's own tracking area.
             edgePointerMoved()
             return
         }
-        if event?.powerDetails == true { return }
-        guard !previewing, !isOpen, !showingMenu, !suppressHover, hoverWork == nil, Option.hover.enabled else {
-            return
-        }
+        guard canHover, hoverWork == nil, Option.hover.enabled else { return }
         let job = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.hoverWork = nil
-            if self.pointerInsidePanel && !self.isOpen && !self.showingMenu {
+            if self.canHover && Option.hover.enabled && self.pointerInsidePanel {
                 self.expand(shelf: self.surface.face == .shelf)
             }
         }
@@ -623,7 +668,10 @@ final class Orbit: NSObject {
         ui.page = page
         if page == .today { ui.sceneStart = Date() }
         if page == .energy { closeAfter = Date().addingTimeInterval(2) }
+        ui.pressed = nil
+        ui.cancelSeek()
         ui.hovered = nil
+        surface.toolTip = nil
         ui.banner = nil
         refresh()
     }
@@ -639,10 +687,7 @@ final class Orbit: NSObject {
             if isOpen {
                 switchPage(.media)
             } else {
-                if case .output = event {
-                    expiration?.cancel()
-                    event = nil
-                }
+                if case .output = event { clearFlash() }
                 expand(grace: 2, page: .media)
             }
         case .energyPage:
@@ -651,15 +696,12 @@ final class Orbit: NSObject {
                 switchPage(ui.page == .energy ? ui.preferredPage : .energy)
             } else {
                 if event?.powerDetails == true {
-                    expiration?.cancel()
-                    event = nil
+                    clearFlash()
                 }
                 expand(grace: 1.5, page: .energy)
             }
         case .batteryToggle:
-            Option.batterySteps.enabled.toggle()
-            if !Option.batterySteps.enabled { pendingBattery = false }
-            surface.needsDisplay = true
+            togglePreference(.batterySteps)
         case .visualizer:
             guard ui.canVisualize else { return }
             ui.scopeStart = Date()
@@ -720,14 +762,24 @@ final class Orbit: NSObject {
                     return
                 }
                 NSWorkspace.shared.openApplication(at: url, configuration: .init()) { [weak self] app, _ in
-                    guard let self, let app, app == MusicIdentity.current, self.ui.player == nil else { return }
-                    self.ui.player = Player(
-                        id: id, name: app.localizedName ?? "Music", icon: app.icon, playing: false)
-                    self.refresh()
+                    self?.musicLaunchCompleted(app)
                 }
             }
         }
         fold(manual: true)
+    }
+
+    // Launch Services can deliver its completion on a worker queue. Both the
+    // trusted application cache and the panel must only be touched on main.
+    func musicLaunchCompleted(_ app: NSRunningApplication?) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.desktop.blocked, self.ui.player == nil else { return }
+            guard let app, app == MusicIdentity.current else {
+                self.message("Music unavailable")
+                return
+            }
+            self.audio.musicOpened(app)
+        }
     }
 }
 
@@ -761,28 +813,37 @@ extension Orbit {
             if !pref.enabled {
                 powerCard?.cancel()
                 powerCard = nil
+                if event == .power { clearFlash() }
+                showPendingBattery()
                 if effects.cue == nil { effects.stop() }
             }
         case .lidMotion, .greetings:
             syncDisplayMonitor()
             if !pref.enabled { effects.stop() }
-        case .batterySteps: if !pref.enabled { pendingBattery = false }
+        case .batterySteps: if !pref.enabled { cancelBatteryAlerts() }
         case .output:
-            if !pref.enabled, case .output = event {
-                expiration?.cancel()
-                event = nil
-            }
+            if !pref.enabled, case .output = event { clearFlash() }
         case .bluetooth:
-            if pref.enabled { accessories.start() } else { accessories.stop() }
+            if pref.enabled {
+                accessories.start()
+            } else {
+                accessories.stop()
+                if !previewing, case .link = event { clearFlash() }
+            }
         case .codex:
             if pref.enabled {
                 tasks.start()
             } else {
                 tasks.stop()
                 ui.coding = false
+                if !previewing {
+                    if case .task = event { clearFlash() }
+                    if event == .previewWork { clearFlash() }
+                }
             }
         default: break
         }
+        showPendingBattery()
         refresh()
     }
 }
@@ -838,6 +899,15 @@ extension Orbit {
     }
 
     private func pauseDisplayFeedback() {
+        power.setDetailsVisible(false)
+        // A mouse-up or drag-exit can be lost while the screen is asleep.
+        ui.pressed = nil
+        ui.receiving = false
+        ui.hovered = nil
+        ui.cancelSeek()
+        surface.toolTip = nil
+        hoverWork?.cancel()
+        hoverWork = nil
         arrival?.cancel()
         arrival = nil
         displays.follow(nil)
@@ -846,6 +916,8 @@ extension Orbit {
         powerCard?.cancel()
         powerCard = nil
         stopPreview()
+        if case .reserve = event { pendingBattery = true }
+        if event?.powerDetails == true { clearFlash() }
         effects.stop()
         spaces.stop()
         edge.stop()
@@ -887,7 +959,10 @@ extension Orbit {
         audio.setBlocked(desktop.blocked)
         checkSpace()
         syncDisplayMonitor()
-        if !desktop.blocked { refresh(animated: false) }
+        if !desktop.blocked {
+            updateDay(LocalDay())
+            refresh(animated: false)
+        }
         scheduleCloseCheck()
         showPendingBattery()
     }
@@ -978,11 +1053,12 @@ extension Orbit {
             suppressHover = false
             return
         }
-        guard !suppressHover else { return }
+        guard canHover else {
+            edge.cancelDwell()
+            return
+        }
         edge.waitForDwell { [weak self] in
-            guard let self, self.fullScreen, !self.isOpen, !self.showingMenu, !self.desktop.blocked,
-                !self.suppressHover, self.edgeInside
-            else { return }
+            guard let self, self.fullScreen, self.canHover, self.edgeInside else { return }
             self.expand(grace: 0.24)
         }
     }

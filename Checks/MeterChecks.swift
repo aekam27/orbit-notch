@@ -142,6 +142,17 @@ import Foundation
         precondition(meter.state == .live && source.resumes == 4 && source.suspends == 4 && source.starts == 1)
         wait(0.7)
         precondition(source.starts >= 2)
+        let timeout = Date().addingTimeInterval(7)
+        while meter.sampleInterval != 0.25 && Date() < timeout { wait(0.05) }
+        precondition(source.starts == 4 && meter.state == .quiet && meter.sampleInterval == 0.25)
+        meter.setCadence(.hidden)
+        precondition(meter.sampleInterval == 0.25)
+        evaluate(&impulse, channels: 1, input: source.first)
+        wait(0.35)
+        precondition(meter.state == .live && meter.sampleInterval == 1.0 / 32 && source.starts == 4)
+        meter.setCadence(.compact)
+        precondition(meter.sampleInterval == 1.0 / 60)
+        print("Stalled input backs off after three retries and resumes at the selected rate")
         print(
             "One display-linked and three compact pauses, held levels, input reuse and recovery after missing callbacks passed"
         )

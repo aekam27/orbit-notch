@@ -210,12 +210,15 @@ enum Motion {
         Paint.label("\(status.level)%", w - 93, y, 46, 13, .semibold, tint, .right, digits: true)
         Paint.battery(w - 29, y, status)
         let low = size.height - 26
-        let headline =
-            incoming
-            ? (status.charging ? "Charging" : (status.level >= 100 ? "Fully charged" : "Plugged in"))
-            : "On battery"
-        Paint.label(headline, 27, low, 122, 15, .semibold)
-        let base: CGFloat = 157
+        let base: CGFloat
+        if let estimate = status.estimate {
+            base = 184
+            Paint.label(status.caption, 27, low - 7, 150, 14, .semibold)
+            Paint.label(estimate, 27, low + 10, 150, 11.5, .regular, .secondaryText)
+        } else {
+            base = 157
+            Paint.label(status.caption, 27, low, 122, 15, .semibold)
+        }
         let steps = 32
         let pitch = (w - base - 26) / CGFloat(steps)
         let sweep = (t - 0.29) / 1.25

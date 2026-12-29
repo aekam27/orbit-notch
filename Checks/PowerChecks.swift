@@ -1,7 +1,93 @@
 import Foundation
+import IOKit.ps
 
 @main struct PowerChecks {
+    static func checkEstimates() {
+        var source: [String: Any] = [
+            kIOPSTypeKey: kIOPSInternalBatteryType, kIOPSIsPresentKey: true,
+            kIOPSPowerSourceStateKey: kIOPSBatteryPowerValue, kIOPSIsChargingKey: false,
+            kIOPSCurrentCapacityKey: 40, kIOPSMaxCapacityKey: 100,
+            kIOPSTimeToEmptyKey: 1200, kIOPSTimeToFullChargeKey: 0,
+        ]
+        let now = Date(timeIntervalSince1970: 1_798_426_900)
+        var controller: [String: Any] = [
+            "ExternalConnected": false, "IsCharging": false, "AvgTimeToEmpty": 64,
+            "AvgTimeToFull": 65535, "UpdateTime": now.timeIntervalSince1970 - 25,
+        ]
+        func read() -> Battery? { Battery.reading(source: source, controller: controller, now: now) }
+        precondition(read()?.detail == "About 1 hr 4 min left")
+        source[kIOPSCurrentCapacityKey] = 30
+        controller["AvgTimeToEmpty"] = 41
+        precondition(read()?.level == 30 && read()?.detail == "About 41 min left")
+        controller["AvgTimeToEmpty"] = 60
+        precondition(read()?.detail == "About 1 hr left")
+        controller["UpdateTime"] = now.timeIntervalSince1970 - 600
+        precondition(read()?.estimate == nil)
+        controller["UpdateTime"] = nil
+        for value in [-1, 0, 65534, 65535, Int.max] {
+            controller["AvgTimeToEmpty"] = value
+            precondition(read()?.estimate == nil)
+        }
+        controller["BatteryData"] = ["AvgTimeToEmpty": 38]
+        precondition(read()?.minutesLeft == 38)
+        controller["BatteryData"] = nil
+        controller["TimeRemaining"] = 33
+        precondition(read()?.minutesLeft == 33)
+        controller["ExternalConnected"] = true
+        precondition(read()?.estimate == nil)
+        source[kIOPSTimeToEmptyKey] = 36
+        precondition(read()?.minutesLeft == 36)
+        controller = [:]
+        precondition(read()?.minutesLeft == 36)
+        source[kIOPSTimeToEmptyKey] = 1200
+        precondition(read()?.detail == "Estimating time left…")
+
+        source[kIOPSPowerSourceStateKey] = kIOPSACPowerValue
+        source[kIOPSIsChargingKey] = true
+        source[kIOPSTimeToEmptyKey] = 41
+        source[kIOPSTimeToFullChargeKey] = 85
+        precondition(read()?.minutesLeft == nil && read()?.detail == "About 1 hr 25 min to full")
+        controller = ["ExternalConnected": true, "IsCharging": true, "AvgTimeToFull": 81, "TimeRemaining": 41]
+        precondition(read()?.detail == "About 1 hr 25 min to full")
+        source[kIOPSTimeToFullChargeKey] = nil
+        precondition(read()?.detail == "About 1 hr 21 min to full")
+        controller["AvgTimeToFull"] = 488
+        source[kIOPSTimeToFullChargeKey] = -1
+        precondition(read()?.detail == "Estimating time to full…")
+        source[kIOPSTimeToFullChargeKey] = 195
+        precondition(read()?.detail == "About 3 hr 15 min to full")
+        controller["AvgTimeToFull"] = 65535
+        for value in [-1, 0, 1200, 65535, Int.max] {
+            source[kIOPSTimeToFullChargeKey] = value
+            precondition(read()?.detail == "Estimating time to full…")
+        }
+        controller["AvgTimeToFull"] = 28
+        source[kIOPSCurrentCapacityKey] = 80
+        source[kIOPSIsChargingKey] = false
+        precondition(read()?.detail == "Not charging" && read()?.estimate == nil)
+        source[kIOPSCurrentCapacityKey] = 100
+        source[kIOPSIsChargingKey] = true
+        precondition(read()?.caption == "Fully charged" && read()?.estimate == nil)
+        source[kIOPSPowerSourceStateKey] = kIOPSBatteryPowerValue
+        source[kIOPSCurrentCapacityKey] = 20
+        precondition(read()?.charging == false && read()?.estimate == nil)
+        source[kIOPSIsChargingKey] = false
+        precondition(read()?.minutesLeft == 41 && read()?.minutesToFull == nil)
+        source[kIOPSMaxCapacityKey] = 50
+        precondition(read()?.level == 40)
+        source[kIOPSMaxCapacityKey] = 0
+        precondition(read() == nil)
+        source[kIOPSMaxCapacityKey] = 100
+        source[kIOPSIsPresentKey] = false
+        precondition(read() == nil)
+        source[kIOPSIsPresentKey] = true
+        source[kIOPSTypeKey] = kIOPSUPSType
+        precondition(read() == nil && Battery().estimate == nil)
+        print("Stuck system time, controller updates, stale readings, time to full, pauses and unplug passed")
+    }
+
     static func main() {
+        checkEstimates()
         func reading(_ level: Int, plugged: Bool = false) -> Battery {
             Battery(level: level, plugged: plugged, charging: plugged, present: true)
         }
@@ -63,10 +149,12 @@ import Foundation
         precondition(trip.sample(reading(93)) == nil)
         precondition(trip.sample(reading(50)) == nil)
         precondition(trip.sample(reading(38)) == 40)
+        precondition(trip.next(below: 41) == 30)
         for repeatLevel in [38, 40, 41, 40, 39] { precondition(trip.sample(reading(repeatLevel)) == nil) }
         precondition(trip.sample(Battery()) == nil)
         precondition(trip.sample(reading(18)) == 20)
         precondition(trip.sample(reading(32, plugged: true)) == nil)
+        precondition(trip.next(below: 32) == 30)
         precondition(trip.sample(reading(32)) == nil)
         precondition(trip.sample(reading(30)) == 30)
         precondition(trip.sample(reading(20)) == 20)

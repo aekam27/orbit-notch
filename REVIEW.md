@@ -1,4 +1,8 @@
-# Orbit Notch 4.0 · Build 17
+# Orbit Notch 4.0.1 · Build 21
+
+Build 21 combines the 4.0 appearance changes with the 3.8.4 improvements to audio, power estimates, accessibility, file drops and background activity. The focus timer and its completion alert remain removed. The Today card and the battery gauge now share a display link which stops after each animation. Classic needs no scene frames.
+
+The desktop checks verify accessible sliders with simulated devices, reject actions after a track or output change, and clear stale drag state on simulated sleep. They check that Today, Classic and battery details stop requesting frames once settled. The older measurements below apply to the named builds.
 
 The release checks cover the Today card, all eleven appearances including Classic, pin and reset, holiday boundaries, both hemispheres, daylight saving time and a time zone change. Each scene’s Reduce Motion screenshot must match its settled frame byte for byte. The desktop test opens the sound controls from a simulated output change and verifies that power alerts keep priority.
 

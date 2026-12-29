@@ -6,6 +6,7 @@ import IOBluetooth
 final class Accessories: NSObject, CBCentralManagerDelegate {
     private var manager: CBCentralManager?
     private var registering = false
+    private var generation = 0
     var denied: Bool { CBManager.authorization == .denied || CBManager.authorization == .restricted }
     private var connect: IOBluetoothUserNotification?
     private var disconnect = [String: IOBluetoothUserNotification]()
@@ -27,12 +28,13 @@ final class Accessories: NSObject, CBCentralManagerDelegate {
         }
         guard connect == nil, !registering else { return }
         registering = true
+        let ticket = generation
         DispatchQueue.global(qos: .utility).async { [weak self, weak central] in
             let devices = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []).filter {
                 $0.isConnected()
             }
             DispatchQueue.main.async { [weak self, weak central] in
-                guard let self, let central, self.manager === central else { return }
+                guard let self, let central, self.manager === central, self.generation == ticket else { return }
                 self.registering = false
                 guard central.state == .poweredOn, CBManager.authorization == .allowedAlways, self.connect == nil
                 else { return }
@@ -46,10 +48,11 @@ final class Accessories: NSObject, CBCentralManagerDelegate {
     func stop() {
         manager?.delegate = nil
         manager = nil
-        registering = false
         detach()
     }
     private func detach() {
+        generation += 1
+        registering = false
         ready = false
         connect?.unregister()
         connect = nil
@@ -69,14 +72,26 @@ final class Accessories: NSObject, CBCentralManagerDelegate {
         signal?(name, glyph, on)
     }
     @objc private func connected(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
-        guard let key = device.addressString, device.isPaired(), disconnect[key] == nil else { return }
-        observe(device)
-        if ready { report(device, true) }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.connect === note, self.ready, let key = device.addressString,
+                device.isPaired(), device.isConnected(), self.disconnect[key] == nil
+            else { return }
+            self.observe(device)
+            self.report(device, true)
+        }
     }
     @objc private func disconnected(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
-        guard let key = device.addressString, let old = disconnect.removeValue(forKey: key) else { return }
-        old.unregister()
-        if ready { report(device, false) }
+        DispatchQueue.main.async { [weak self] in
+            // A delayed disconnect must not unregister a newer connection.
+            guard let self, let key = device.addressString, self.disconnect[key] === note else { return }
+            self.disconnect[key] = nil
+            note.unregister()
+            if device.isConnected() {
+                self.observe(device)
+            } else if self.ready {
+                self.report(device, false)
+            }
+        }
     }
 
     static func glyph(_ name: String, _ kind: UInt32) -> String {
@@ -85,11 +100,15 @@ final class Accessories: NSObject, CBCentralManagerDelegate {
         if n.contains("airpods pro") { return "airpodspro" }
         if n.contains("airpods") { return "airpods" }
         if n.contains("trackpad") { return "rectangle.and.hand.point.up.left" }
-        if n.contains("keyboard") || (kind & 0x0540) == 0x0540 { return "keyboard" }
-        if n.contains("mouse") || (kind & 0x0580) == 0x0580 { return "computermouse" }
+        if n.contains("keyboard") { return "keyboard" }
+        if n.contains("mouse") { return "computermouse" }
         if n.contains("speaker") || n.contains("boom") { return "hifispeaker.fill" }
         if n.contains("controller") || n.contains("dualsense") { return "gamecontroller.fill" }
         if n.contains("iphone") { return "iphone" }
+        if kind & 0x1F00 == 0x0500 {
+            if kind & 0x0040 != 0 { return "keyboard" }
+            if kind & 0x0080 != 0 { return "computermouse" }
+        }
         if n.contains("beats") || n.contains("head") || n.contains("buds") || (kind & 0x1F00) == 0x0400 {
             return "headphones"
         }

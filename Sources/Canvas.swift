@@ -164,7 +164,7 @@ enum Paint {
         var inside = a.insetBy(dx: 1.5, dy: 1.5)
         inside.size.width *= CGFloat(status.level) / 100
         pill(inside, color, min(1.8, inside.width / 2))
-        if status.plugged {
+        if status.charging {
             let b = NSBezierPath()
             b.move(to: Point(x: x - 0.2, y: y - 5.2))
             for (dx, dy) in [(-5.0, 0.8), (-1.8, 0.8), (-2.9, 5.2), (2.2, -0.9), (-1.0, -0.9)] {
