@@ -32,41 +32,6 @@ struct Notch: Equatable {
     }
 }
 
-struct FocusClock: Equatable {
-    private(set) var minutes: Int
-    private(set) var held: TimeInterval
-    private(set) var deadline: Date?
-
-    init(minutes: Int = 25) {
-        self.minutes = minutes
-        self.held = TimeInterval(minutes * 60)
-    }
-    var total: TimeInterval { TimeInterval(minutes * 60) }
-    var running: Bool { deadline != nil }
-    var started: Bool { running || held < total }
-    func remaining(_ now: Date = Date()) -> TimeInterval {
-        max(0, min(total, deadline?.timeIntervalSince(now) ?? held))
-    }
-    func label(_ now: Date = Date()) -> String {
-        let t = Int(ceil(remaining(now)))
-        return String(format: "%02d:%02d", t / 60, t % 60)
-    }
-    mutating func toggle(_ now: Date = Date()) {
-        if running {
-            held = remaining(now)
-            deadline = nil
-        } else {
-            deadline = now.addingTimeInterval(held)
-        }
-    }
-    mutating func reset() { self = FocusClock(minutes: minutes) }
-    @discardableResult mutating func finishIfDue(_ now: Date = Date()) -> Bool {
-        guard running, remaining(now) <= 0 else { return false }
-        reset()
-        return true
-    }
-}
-
 struct Battery: Equatable {
     var level = 100
     var plugged = false
@@ -161,7 +126,7 @@ enum DisplayCue: String, CaseIterable, Equatable {
 enum Flash: Equatable {
     case power
     case reserve(Int)
-    case complete
+    case output(String)
     case files(Int)
     case notice(String)
     case link(String, String, Bool)
@@ -182,7 +147,7 @@ enum Flash: Equatable {
     }
     var moves: Bool {
         switch self {
-        case .power, .previewPower, .reserve, .link, .previewTrack, .previewWork, .task, .complete: return true
+        case .power, .previewPower, .reserve, .link, .previewTrack, .previewWork, .task: return true
         default: return false
         }
     }
@@ -193,7 +158,7 @@ enum Flash: Equatable {
         case .link: return 103
         case .previewTrack: return 48
         case .task, .previewWork: return 91
-        case .complete: return 98
+        case .output: return 120
         case .files: return 90
         case .notice: return 148
         }
@@ -201,7 +166,7 @@ enum Flash: Equatable {
 }
 
 enum Face: Equatable {
-    case open, record, scope, idle, hidden, playing, timer, shelf, coding
+    case open, record, scope, idle, hidden, playing, shelf, coding
     case flash(Flash)
     var moves: Bool {
         switch self {
@@ -217,7 +182,6 @@ enum Face: Equatable {
         case .idle: wing = 57
         case .playing: wing = 48
         case .coding: wing = 91
-        case .timer: wing = 60
         case .shelf: wing = 43
         case .flash(let event):
             if case .reserve = event {
@@ -238,7 +202,8 @@ enum Face: Equatable {
 }
 
 enum Option: String, CaseIterable {
-    case hover, idle, lidMotion, greetings, charging, batterySteps, audio, artwork, liveWaves, bluetooth, codex
+    case hover, idle, lidMotion, greetings, charging, batterySteps, audio, artwork, liveWaves, bluetooth, codex,
+        output
     var title: String {
         switch self {
         case .hover: return "Open on hover"
@@ -252,6 +217,7 @@ enum Option: String, CaseIterable {
         case .liveWaves: return "Live Apple Music waves"
         case .bluetooth: return "Bluetooth connections"
         case .codex: return "Codex activity"
+        case .output: return "Audio output changes"
         }
     }
     var enabled: Bool {

@@ -31,7 +31,7 @@ import AppKit
         observe("hidden")
         orbit.setFullScreen(false)
         orbit.pointerLocation = { NSPoint(x: notch.center, y: notch.top - 10) }
-        orbit.expand(page: .timer)
+        orbit.expand(page: .today)
         observe("open")
         precondition(orbit.isOpen)
         orbit.fold()

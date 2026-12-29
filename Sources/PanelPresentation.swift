@@ -8,6 +8,34 @@ final class PanelPresentation {
     private var ui: Interface { surface.ui }
     private var motion: Timer?
     private var pulse: CADisplayLink?
+    private var sceneFrames: Timer?
+
+    // Render one short burst per reveal. The resting card needs no frame clock.
+    private func syncScene(_ face: Face, blocked: Bool) {
+        let show =
+            !blocked && !ui.reducedMotion && face == .open && ui.page == .today
+            && ui.landscape != .classic && Date().timeIntervalSince(ui.sceneStart) < Landscape.duration
+        guard show else {
+            sceneFrames?.invalidate()
+            sceneFrames = nil
+            return
+        }
+        guard sceneFrames == nil else { return }
+        let frames = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] frame in
+            guard let self else {
+                frame.invalidate()
+                return
+            }
+            self.surface.needsDisplay = true
+            let age = Date().timeIntervalSince(self.ui.sceneStart)
+            if age < 0 || age >= Landscape.duration {
+                frame.invalidate()
+                self.sceneFrames = nil
+            }
+        }
+        sceneFrames = frames
+        RunLoop.main.add(frames, forMode: .common)
+    }
     var normalAlpha: CGFloat = 1
     var collapsed: (() -> Void)?
 
@@ -17,6 +45,8 @@ final class PanelPresentation {
     }
 
     func pause() {
+        sceneFrames?.invalidate()
+        sceneFrames = nil
         pulse?.invalidate()
         pulse = nil
         motion?.invalidate()
@@ -31,6 +61,7 @@ final class PanelPresentation {
             if panel.ignoresMouseEvents { panel.ignoresMouseEvents = false }
             if panel.alphaValue == 0 && normalAlpha > 0 { panel.alphaValue = normalAlpha }
         }
+        syncScene(target, blocked: blocked)
         let size = target.size(ui.notch)
         let before = panel.frame.size
         surface.needsDisplay = true

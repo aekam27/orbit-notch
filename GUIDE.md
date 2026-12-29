@@ -2,16 +2,26 @@
 
 [Install Orbit](README.md#install) · [Apple Music](#live-apple-music-waves) · [Power](#charging-lightning) · [Permissions](#controls-and-privacy) · [Build and test](#building-and-reviewing)
 
-Orbit 3.8 uses the built-in camera cutout. On displays without a cutout, use the center of the top edge. The screenshots show sample data.
+Orbit 4.0 uses the built-in camera cutout. On displays without a cutout, use the center of the top edge. The screenshots show sample data.
 
 ## Using Orbit
 
 - **Hover over the camera** to open Orbit, or click the cutout. Move away or click the center of the top edge to collapse it. When nothing is active, the Mac shows its usual notch.
-- The three buttons on the left switch between **Timer**, **Sound and playback** and **File Shelf**. Active Apple Music playback takes priority over the timer. Tap the timer button to see the remaining time.
-- Click the countdown to pick a duration from 1 to 90 minutes. Press the play symbol to start. When music is idle, an amber ring and the remaining time appear beside the camera. The reset arrow clears a session. Completion is silent. Quitting stops the timer but remembers the duration.
+- The three buttons on the left switch between **Today**, **Sound and playback** and **File Shelf**. If a song takes you straight to playback, choose the first icon to see Today. The focus timer was removed in 4.0.
+- Click the illustration to choose an appearance, the audio row to open playback or the battery percentage for power details. While music plays, a small badge on the cover shows a running Codex task or a file on the shelf.
+- Changing sound devices briefly shows the new output. Click the alert for controls. The menu option **Audio output changes** turns this off. The alert respects battery warnings.
 - Click the waveform **icon** in the header to see your output device or control a player. Apple Music and Spotify can provide song titles. Click the player icon to open that app. Use the volume slider or click the speaker to mute supported outputs.
 - Drop up to five files or folders onto the notch. Drag an item out to copy it into another app or click its icon to show it in Finder. Hover over an item for the remove button. **Clear File Shelf** in the right-click menu removes all references. The originals remain in place. Quitting clears the shelf.
 - Right-click the notch or use the ellipsis to see options and **Quit Orbit**. **Show battery when idle** adds battery status when the notch would otherwise be empty.
+
+## Appearance
+
+Hover over the notch and choose **… → Appearance**, or click the Today illustration.
+
+- **Automatic** follows the local date on this Mac. Northern seasons begin in March, June, September and December. **Southern Hemisphere** shifts them by six months. Both the hemisphere and holiday switches return to Automatic.
+- **Holiday scenes** includes New Year’s Day, Valentine’s Day, Holi, Diwali, Halloween and Christmas (December 24–26). Holi and Diwali use published Indian dates for [2026](https://www.timeanddate.com/holidays/india/2026), [2027](https://www.timeanddate.com/holidays/india/2027), [2028](https://www.timeanddate.com/holidays/india/2028), [2029](https://www.timeanddate.com/holidays/india/2029) and [2030](https://www.timeanddate.com/holidays/india/2030). Outside that range, those two festivals are available to pin. Local observances can differ.
+- **Pin a scene** holds your selection until you change it. **Classic** keeps a plain calendar and the original screen effects. The Mac’s **Reduce Motion** preference skips the seasonal animation and screen effects.
+- **Preview Animations → Audio Output** shows a sample device. The other previews include power, lid, login, Bluetooth, music and Codex activity. These controls use Mac activity. Apple manages nearby iPhone [Live Activities](https://developer.apple.com/documentation/widgetkit/liveactivities-collection) separately.
 
 ## Starting automatically
 
@@ -19,7 +29,7 @@ Orbit 3.8 uses the built-in camera cutout. On displays without a cutout, use the
 
 ## Full-screen apps
 
-In a full-screen app or Split View, music, the timer and ongoing activity hide until you hover at the camera. Move away to hide the controls again. Screen effects and brief alerts for charging, battery, Bluetooth and task events still play above the app. When an alert ends, the notch returns to its hidden state. The light effects pass clicks through and keep your app in focus.
+In a full-screen app or Split View, music and ongoing activity hide until you hover at the camera. Move away to hide the controls again. Screen effects and brief alerts for charging, battery, Bluetooth and task events still play above the app. When an alert ends, the notch returns to its hidden state. The light effects pass clicks through and keep your app in focus.
 
 While the controls are closed in a full-screen Space, Orbit uses AppKit pointer movement events to detect a hover over the camera. It checks the current position without saving event data. Opening the controls, leaving full screen, locking or sleeping stops that monitor. If the system cannot install it, Orbit uses the previous 24 Hz proximity check.
 
@@ -131,7 +141,7 @@ The build checks the models, media code, file handling, animations and both wind
 | `./build.sh --desktop` | Temporary transparent panel with the standard pinned-window adapter |
 | `./build.sh --public-desktop` | Same desktop suite with the private window bindings compiled out |
 | `./build.sh --benchmark` | Median time to classify a synthetic batch of local session headers |
-| `./build.sh --idle-benchmark` | Wakeups, CPU and available process energy counters for the lid, full-screen hover, open timer and Spaces checks |
+| `./build.sh --idle-benchmark` | Wakeups, CPU and available process energy counters for the lid, full-screen hover, open Today panel and Spaces checks |
 | `./build.sh --player-benchmark` | Rendering time and process energy for synthetic animated views on a logged-in desktop |
 | `xcrun swift-format lint --strict -r -p Sources Checks` | Formatting and Swift style |
 

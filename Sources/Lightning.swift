@@ -9,6 +9,7 @@ private final class EffectView: NSView {
 // All effects share one temporary, transparent, non-interactive overlay.
 // The notch panel remains pinned independently, above the arriving light.
 final class ScreenOverlay {
+    var landscape = Landscape.classic
     private(set) var panel: NotchPanel?
     private(set) var cue: DisplayCue?
     var didFinish: (() -> Void)?
@@ -36,7 +37,7 @@ final class ScreenOverlay {
         if let engine = Prism.ready {
             let scene = PrismScene.charging(port: port.origin(in: full.size), connected: connected)
             let light = PrismPlayback(engine: engine, scene: scene, screen: screen, tip: tip, cutout: notch.cutout)
-            present(full, lifetime: scene.duration, cue: nil, light: light) { _ in }
+            present(full, tip: tip, lifetime: scene.duration, cue: nil, light: light) { _ in }
             return connected ? 0.84 : 0.29
         }
         let left = port == .right ? max(full.minX, notch.center - 230) : full.minX
@@ -45,7 +46,9 @@ final class ScreenOverlay {
         let bolt = Bolt(
             from: port.origin(in: region.size), to: Point(x: notch.center - left, y: notch.depth - 2),
             seed: 42719, returning: !connected)
-        present(region, lifetime: Bolt.lifetime, cue: nil) { bolt.install(on: $0) }
+        present(region, tip: Point(x: notch.center - left, y: notch.depth), lifetime: Bolt.lifetime, cue: nil) {
+            bolt.install(on: $0)
+        }
         return connected ? Bolt.arrival + 0.08 : 0.23
     }
 
@@ -57,16 +60,17 @@ final class ScreenOverlay {
         if let engine = Prism.ready, scene == .lidUp {
             let light = PrismPlayback(
                 engine: engine, scene: .opening, screen: screen, tip: target, cutout: notch.cutout)
-            present(frame, lifetime: scene.duration, cue: scene, light: light) { _ in }
+            present(frame, tip: target, lifetime: scene.duration, cue: scene, light: light) { _ in }
         } else {
             let art = DisplayMotion(scene, frame.size, target)
-            present(frame, lifetime: scene.duration, cue: scene) { art.install(on: $0) }
+            present(frame, tip: target, lifetime: scene.duration, cue: scene) { art.install(on: $0) }
         }
         return panel?.isVisible == true
     }
 
     private func present(
-        _ region: Box, lifetime: Double, cue: DisplayCue?, light: PrismPlayback? = nil, draw: (CALayer) -> Void
+        _ region: Box, tip: Point, lifetime: Double, cue: DisplayCue?, light: PrismPlayback? = nil,
+        draw: (CALayer) -> Void
     ) {
         stop()
         let panel = NotchPanel(rect: region)
@@ -92,6 +96,9 @@ final class ScreenOverlay {
         CATransaction.setDisableActions(true)
         panel.reveal()
         draw(root)
+        landscape.scatter(
+            on: root, from: tip, height: region.height,
+            flipped: stage.isFlipped, duration: lifetime)
         CATransaction.commit()
         light?.play(in: stage)
         scheduleRemoval(panel, after: light.map { $0.end - CACurrentMediaTime() } ?? lifetime)

@@ -1,4 +1,10 @@
-# Reading Orbit 3.8
+# Reading Orbit 4.0
+
+### Where the new scenes live
+
+[Season.swift](Sources/Season.swift) selects the scene. [Landscape.swift](Sources/Landscape.swift) draws the card and adds a short burst of particles to the existing overlay. [PanelPresentation.swift](Sources/PanelPresentation.swift) stops requesting frames when the illustration settles or the panel closes. [SeasonChecks.swift](Checks/SeasonChecks.swift) exercises both hemispheres, preferences and the two drawing coordinate systems.
+
+Design references included [a compact music player on Dribbble](https://dribbble.com/shots/22265719-Dynamic-Island-Music-player-animation), [an autumn motion study](https://dribbble.com/shots/27724606-Cinematic-Autumn-Forest), [Atoll](https://github.com/Atoll-Labs/Atoll) and [Vortex](https://github.com/twostraws/Vortex). Orbit keeps playback in place while a smaller badge identifies a second activity. The landscape paths and motion are drawn locally with AppKit and Core Animation. No third-party animation library or downloaded artwork is required.
 
 ### Start with one thing you can see
 
