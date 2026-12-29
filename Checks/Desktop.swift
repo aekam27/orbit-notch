@@ -332,7 +332,7 @@ struct Desktop {
             return true
         }
         var flights = [Bool]()
-        orbit.lightningEffect = { _, connected in
+        orbit.chargingEffect = { _, connected in
             flights.append(connected)
             return nil
         }
@@ -430,7 +430,7 @@ struct Desktop {
             orbit.batteryChanged(Battery(level: 68, present: true))
             if view.face == .flash(.power) { wait(2.8) }
             flights.removeAll()
-            orbit.lightningEffect = { _, incoming in
+            orbit.chargingEffect = { _, incoming in
                 flights.append(incoming)
                 return incoming ? 0.84 : 0.29
             }
@@ -446,7 +446,61 @@ struct Desktop {
             precondition(!orbit.ui.power.plugged && flights == [true, false])
             wait(2.45)
             check(.hidden)
-            orbit.lightningEffect = nil
+            let steady = Battery(level: 68, plugged: true, charging: true, present: true)
+            let both: ChargingPorts.Snapshot = [
+                .magSafe: .init(connected: true, plugs: 5, supplying: true),
+                .right: .init(connected: true, plugs: 3),
+            ]
+            let usb: ChargingPorts.Snapshot = [
+                .magSafe: .init(connected: false, plugs: 6),
+                .right: .init(connected: true, plugs: 3, supplying: true),
+            ]
+            var paths = [ChargingPort]()
+            flights.removeAll()
+            orbit.chargingEffect = { port, incoming in
+                paths.append(port)
+                flights.append(incoming)
+                return incoming ? 0.84 : 0.29
+            }
+            orbit.batteryChanged(steady, snapshot: both)
+            let accessory: ChargingPorts.Snapshot = [
+                .magSafe: .init(connected: false, plugs: 6),
+                .right: .init(connected: true, plugs: 3),
+            ]
+            orbit.batteryChanged(steady, snapshot: accessory)
+            precondition(flights == [true])
+            orbit.batteryChanged(Battery(level: 68, present: true), snapshot: accessory)
+            orbit.batteryChanged(Battery(level: 68, present: true), snapshot: accessory)
+            wait(0.58)
+            check(.flash(.power))
+            precondition(orbit.ui.power.caption == "On battery" && flights == [true, false])
+            if ChargingPort.preference == .automatic { precondition(paths == [.magSafe, .magSafe]) }
+            print("MagSafe unplug to battery with a USB-C accessory still present passed")
+            paths.removeAll()
+            flights.removeAll()
+            orbit.batteryChanged(steady, snapshot: both)
+            orbit.batteryChanged(Battery(), snapshot: [:])
+            orbit.batteryChanged(steady, snapshot: usb)
+            orbit.batteryChanged(steady, snapshot: usb)
+            wait(0.57)
+            check(.flash(.magSafe(false)))
+            precondition(orbit.ui.power == steady && flights == [true, false])
+            if ChargingPort.preference == .automatic { precondition(paths == [.magSafe, .magSafe]) }
+            wait(0.4)
+            check(.flash(.magSafe(false)))
+            orbit.batteryChanged(steady, snapshot: both)
+            wait(1.08)
+            check(.flash(.magSafe(true)))
+            orbit.batteryChanged(steady, snapshot: usb)
+            orbit.batteryChanged(Battery(level: 68, present: true), snapshot: [:])
+            wait(0.57)
+            check(.flash(.power))
+            precondition(!orbit.ui.power.plugged && flights == [true, false, true, false, false])
+            if ChargingPort.preference == .automatic { precondition(paths.suffix(2) == [.magSafe, .right]) }
+            wait(2.45)
+            check(.hidden)
+            print("MagSafe unplug/replug on steady USB-C power and final USB-C disconnect passed")
+            orbit.chargingEffect = nil
             print("Full-screen connect, fast unplug, duplicate filtering, delayed card and hide passed")
         }
         location = over
@@ -585,6 +639,7 @@ struct Desktop {
 
         if CommandLine.arguments.contains("--lightning"), !orbit.ui.reducedMotion {
             let effect = orbit.effects
+            effect.landscape = .classic
             let chosen = CommandLine.arguments.contains("--right") ? ChargingPort.right : .magSafe
             effect.play(chosen, notch: screen)
             guard let transient = effect.panel, let stage = transient.contentView, let layer = stage.layer else {

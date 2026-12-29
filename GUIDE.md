@@ -1,8 +1,8 @@
 # Orbit Notch user guide
 
-[Install Orbit](README.md#install) · [Apple Music](#live-apple-music-waves) · [Power](#charging-lightning) · [Permissions](#controls-and-privacy) · [Build and test](#building-and-reviewing)
+[Install Orbit](README.md#install) · [Apple Music](#live-apple-music-waves) · [Power](#charging-animation) · [Permissions](#controls-and-privacy) · [Build and test](#building-and-reviewing)
 
-Orbit 4.0.1 uses the built-in camera cutout. On displays without a cutout, use the center of the top edge. The screenshots show sample data.
+Orbit 4.0.4 uses the built-in camera cutout. On displays without a cutout, use the center of the top edge. The screenshots show sample data.
 
 ## Using Orbit
 
@@ -21,6 +21,7 @@ Hover over the notch and choose **… → Appearance**, or click the Today illus
 - **Automatic** follows the local date on this Mac. Northern seasons begin in March, June, September and December. **Southern Hemisphere** shifts them by six months. Both the hemisphere and holiday switches return to Automatic.
 - **Holiday scenes** includes New Year’s Day, Valentine’s Day, Holi, Diwali, Halloween and Christmas (December 24–26). Holi and Diwali use published Indian dates for [2026](https://www.timeanddate.com/holidays/india/2026), [2027](https://www.timeanddate.com/holidays/india/2027), [2028](https://www.timeanddate.com/holidays/india/2028), [2029](https://www.timeanddate.com/holidays/india/2029) and [2030](https://www.timeanddate.com/holidays/india/2030). Outside that range, those two festivals are available to pin. Local observances can differ.
 - **Pin a scene** holds your selection until you change it. **Classic** keeps a plain calendar and the original screen effects. The Mac’s **Reduce Motion** preference skips the seasonal animation and screen effects.
+- **Seasonal effects** follow the scene shown in Today, including [charging](#charging-animation), [lid opening and login](#screen-effects). Bluetooth connections draw small shapes toward the device icon. Disconnecting releases them. The same artwork appears around the battery gauge, on the record, and in Codex, output and file alerts.
 - **Preview Animations → Audio Output** shows a sample device. The other previews include power, lid, login, Bluetooth, music and Codex activity. These controls use Mac activity. Apple manages nearby iPhone [Live Activities](https://developer.apple.com/documentation/widgetkit/liveactivities-collection) separately.
 
 ## Accessible controls
@@ -43,18 +44,27 @@ Orbit checks which Space is active on the display with the notch. For borderless
 
 ## Screen effects
 
-| Sign-in and unlock | Lid opening |
+| Classic sign-in and unlock | Classic lid opening |
 | --- | --- |
 | ![A blue and mint sweep follows the edges of the screen toward the notch](docs/images/login.webp) | ![An aurora rises from the hinge as the display wakes](docs/images/wake.webp) |
 
 Right-click Orbit and choose **Preview Animations → Charger In and Out**, **Lid Opening** or **Login**. Previews leave the screen settings and power state untouched.
 
-- **Lid Opening** lifts an aurora from the hinge to the camera when the lid opens or the display wakes. If unlocking is required, it waits for the desktop. A combined wake and unlock plays once.
-- **Login** starts two lights at the bottom center of the screen. Blue traces the left edge and mint traces the right. They meet just below the camera. This runs when Orbit starts after sign-in, when you launch it manually, and when you unlock an already-awake Mac. If the login item starts behind a lock screen, it waits. An open notch, menu, preview or charging effect can also delay the sweep.
+| Appearance | Lid opening or wake | Login or unlock while awake |
+| --- | --- | --- |
+| Winter | Wind lifts snow from the hinge | Ice crystals assemble into a snowflake |
+| Spring | Blossoms open on both sides and shed petals | A wreath blooms below the camera |
+| Summer | A sun rises above shimmering reflections | Rings and glints surround a small sun |
+| Autumn | Gusts carry maple leaves upward | A spiral of leaves curls into the notch |
+| Classic | An aurora rises from the hinge | Blue and mint lights trace opposite edges |
+
+Holiday scenes have their own artwork too. Try a sky of fireworks on New Year’s Day or floating lamps for Diwali. Pick a theme under **Appearance** to preview a different date’s artwork. Choose **Automatic** to restore the calendar.
+
+If the screen wakes behind a lock, the lid animation waits for the desktop. A combined wake and unlock plays once. Login also plays on manual launch and sign-in. Opening controls, a preview or a charging effect can delay it.
 
 Closing the lid stays silent. Reduce Motion disables the screen effects. Orbit leaves both brightness and volume indicators to macOS and never reads the brightness level. The lid sensor uses IOKit and may vary by hardware. It pauses while the screen is asleep or the desktop is locked.
 
-Orbit draws lightning and the opening aurora on the GPU with a transparent Metal layer. It uses the display geometry, the selected port and animation timing. Only the short-lived overlay is rendered, up to the display refresh rate with a 120 Hz limit. Low Power Mode caps this at 60 Hz. If Metal is unavailable, Orbit uses its Core Animation effects. Reduce Motion disables these effects.
+Orbit uses Core Animation for seasonal effects. In Classic it draws lightning and the opening aurora on the GPU with a transparent Metal layer. It uses the display geometry, the selected port and animation timing. Only the short-lived overlay is rendered, up to the display refresh rate with a 120 Hz limit. Low Power Mode caps this at 60 Hz. If Metal is unavailable, Orbit uses its Core Animation effects. Reduce Motion disables these effects.
 
 The visual references were [Genta’s MacBook notch concept](https://dribbble.com/shots/21512767-Dynamic-Island-on-MacBook), [Manojkumar Krishnarajan’s sun and moon motion study](https://dribbble.com/shots/24289007-Animated-Sun-Moon-ON-OFF-Toggle-Micro-Animation) and [Apple’s motion guidance](https://developer.apple.com/design/human-interface-guidelines/motion). Orbit uses AppKit, Core Animation and Metal for its original effects.
 
@@ -66,7 +76,7 @@ Orbit attaches its own panel to a temporary, display-aligned overlay so the desk
 
 Right-click the camera notch and choose **Preview Animations → Play All**. Each effect also has its own menu item. The previews use a sample sleeve, battery value and device name. They are silent and never start playback, change the power state or connect an accessory.
 
-**Apple Music** shows the cover on the left and six color-matched bars on the right. Hover for the record sleeve, spinning vinyl and transport controls. Allow Music automation for cover art. If artwork is unavailable, Orbit uses the app icon.
+**Apple Music** shows the cover on the left. When live levels are available, six color-matched bars show the sound on the right, flanked by small seasonal shapes. Otherwise the seasonal animation is decorative. Pausing holds the record in place. Hover for the record sleeve, spinning vinyl and transport controls. Allow Music automation for cover art. If artwork is unavailable, Orbit uses the app icon.
 
 ## Jump to a time in Apple Music
 
@@ -90,19 +100,27 @@ A pause freezes the recent waveform and the spinning record. A quick pause keeps
 - While Music is playing, right-click to check for **Receiving Apple Music audio**. If the bars stay flat for a few seconds and the menu shows **No Music signal**, check **System Audio Settings…** and choose **Retry Live Waves** after allowing access. Music automation for artwork is a separate permission.
 - Orbit shows resting bars during silence and when macOS supplies no sound to the meter. Some protected content or remote playback routes may be unavailable.
 
-## Charging lightning
+## Charging animation
 
 | Plug in | Unplug |
 | --- | --- |
 | ![A blue bolt travels up from MagSafe](docs/images/charging.webp) | ![A violet pulse leaves the notch for the right USB-C port](docs/images/unplug.webp) |
 
-These examples show two different port selections. Orbit remembers the port for each connection.
+The examples above show **Classic** at two different ports. Orbit remembers the port for each connection.
 
-When the Mac switches to external power, a blue-green bolt travels from the charging port to the camera. On disconnect, a violet and amber pulse follows the same path back to the port recorded for that connection. The battery card waits for the bolt to reach or leave the camera. A quick unplug cancels any pending charging card. Power changes appear in full screen too.
+- **Winter** sends a swirling cloud of snowflakes and powder across the screen. Snow falls around the camera as the power card opens.
+- **Spring** opens cherry blossoms and sends petals drifting away.
+- **Summer** follows the rise and fall of the sun with ripples of light.
+- **Autumn** sends maple leaves tumbling through eddies of wind.
+- **Holiday scenes** include fireworks for New Year, hearts for Valentine’s Day, clouds of color for Holi, lamps for Diwali, bats under a crescent moon for Halloween, and ornaments and a star for Christmas.
 
-Right-click Orbit and choose **Charging Lightning → Preview Both**. Choose **Preview Charger In** or **Preview Charger Out** to see either direction by itself.
+When the Mac switches to external power, the animation travels from the charging port to the camera. On disconnect, it travels back. The battery card waits for the effect to reach or leave the camera. A quick unplug cancels any pending charging card. Power changes appear in full screen too.
 
-**Automatic** uses the power controller, local connector state and plug counts to identify MagSafe or one of the three USB-C ports. The start point on the screen approximates the port on the chassis. If macOS doesn’t identify one port, Orbit uses the last recognized port or starts at MagSafe. For a dock or several connected cables, you can select a fixed port here. **Off** keeps the small power indicators and skips the bolt.
+With **Automatic** selected, removing MagSafe while a USB-C accessory stays connected sends the animation back to MagSafe. If the Mac switches to battery, the card shows **On battery**. If a USB-C charger continues supplying power, the card shows **MagSafe removed** and the current charging status. Connecting a USB data accessory by itself won’t trigger a charging effect.
+
+Right-click Orbit and choose **Charging Animation → Preview Both**. Choose **Preview Charger In** or **Preview Charger Out** to see either direction by itself.
+
+**Automatic** uses the power controller, local connector state and plug counts to identify MagSafe or one of the three USB-C ports. The start point on the screen approximates the port on the chassis. If macOS doesn’t identify one port, Orbit uses the last recognized port or starts at MagSafe. For a dock or several connected cables, you can select a fixed port here. **Off** keeps the small power indicators and skips the animation.
 
 ## Battery alerts
 

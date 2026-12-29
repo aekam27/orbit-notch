@@ -27,17 +27,23 @@ final class ScreenOverlay {
         }
     }
 
-    // Give the electrical contact time to be visible before the power card
+    // Let the effect reach or leave the notch before the power card
     // covers the lip of the camera. No animation means no delay for the card.
     @discardableResult
     func play(_ port: ChargingPort, notch: Notch, connected: Bool = true) -> TimeInterval? {
         guard port != .disabled, let screen = display(notch) else { return nil }
         let full = screen.frame
         let tip = Point(x: notch.center - full.minX, y: notch.depth - 1)
+        let socket = port.origin(in: full.size)
+        if let animation = SeasonalCharge(landscape, port: socket, tip: tip, connected: connected) {
+            present(full, lifetime: SeasonalCharge.duration, cue: nil) { animation.install(on: $0) }
+            return animation.cardDelay
+        }
         if let engine = Prism.ready {
-            let scene = PrismScene.charging(port: port.origin(in: full.size), connected: connected)
-            let light = PrismPlayback(engine: engine, scene: scene, screen: screen, tip: tip, cutout: notch.cutout)
-            present(full, tip: tip, lifetime: scene.duration, cue: nil, light: light) { _ in }
+            let scene = PrismScene.charging(port: socket, connected: connected)
+            let light = PrismPlayback(
+                engine: engine, scene: scene, screen: screen, tip: tip, cutout: notch.cutout)
+            present(full, lifetime: scene.duration, cue: nil, light: light) { _ in }
             return connected ? 0.84 : 0.29
         }
         let left = port == .right ? max(full.minX, notch.center - 230) : full.minX
@@ -46,7 +52,7 @@ final class ScreenOverlay {
         let bolt = Bolt(
             from: port.origin(in: region.size), to: Point(x: notch.center - left, y: notch.depth - 2),
             seed: 42719, returning: !connected)
-        present(region, tip: Point(x: notch.center - left, y: notch.depth), lifetime: Bolt.lifetime, cue: nil) {
+        present(region, lifetime: Bolt.lifetime, cue: nil) {
             bolt.install(on: $0)
         }
         return connected ? Bolt.arrival + 0.08 : 0.23
@@ -57,19 +63,21 @@ final class ScreenOverlay {
         guard let screen = display(notch) else { return false }
         let frame = screen.frame
         let target = Point(x: notch.center - frame.minX, y: notch.depth - 1)
-        if let engine = Prism.ready, scene == .lidUp {
+        if let art = SeasonalDisplay(landscape, scene, frame.size, target) {
+            present(frame, lifetime: scene.duration, cue: scene) { art.install(on: $0) }
+        } else if let engine = Prism.ready, scene == .lidUp {
             let light = PrismPlayback(
                 engine: engine, scene: .opening, screen: screen, tip: target, cutout: notch.cutout)
-            present(frame, tip: target, lifetime: scene.duration, cue: scene, light: light) { _ in }
+            present(frame, lifetime: scene.duration, cue: scene, light: light) { _ in }
         } else {
             let art = DisplayMotion(scene, frame.size, target)
-            present(frame, tip: target, lifetime: scene.duration, cue: scene) { art.install(on: $0) }
+            present(frame, lifetime: scene.duration, cue: scene) { art.install(on: $0) }
         }
         return panel?.isVisible == true
     }
 
     private func present(
-        _ region: Box, tip: Point, lifetime: Double, cue: DisplayCue?, light: PrismPlayback? = nil,
+        _ region: Box, lifetime: Double, cue: DisplayCue?, light: PrismPlayback? = nil,
         draw: (CALayer) -> Void
     ) {
         stop()
@@ -96,9 +104,6 @@ final class ScreenOverlay {
         CATransaction.setDisableActions(true)
         panel.reveal()
         draw(root)
-        landscape.scatter(
-            on: root, from: tip, height: region.height,
-            flipped: stage.isFlipped, duration: lifetime)
         CATransaction.commit()
         light?.play(in: stage)
         scheduleRemoval(panel, after: light.map { $0.end - CACurrentMediaTime() } ?? lifetime)

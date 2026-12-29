@@ -50,8 +50,13 @@ final class PanelPresentation {
             end = ui.sceneStart.addingTimeInterval(Landscape.duration)
         case .flash(.task):
             end = ui.activityStart.addingTimeInterval(0.46)
-        case .flash(.power), .flash(.previewPower):
+        case .flash(.power), .flash(.magSafe), .flash(.previewPower):
             end = ui.activityStart.addingTimeInterval(1.9)
+        case .flash(.output), .flash(.files), .flash(.notice):
+            guard ui.seasonalBadge != nil else { return stopDrawing() }
+            end = ui.activityStart.addingTimeInterval(1.12)
+        case .flash(.link) where ui.seasonalBadge != nil:
+            end = ui.activityStart.addingTimeInterval(1.46)
         case .flash(.link), .flash(.previewTrack), .flash(.previewWork):
             end = .distantFuture
         case .record, .scope:

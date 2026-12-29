@@ -146,6 +146,7 @@ extension Landscape {
                 }
                 return
             }
+            let badge = SeasonalBadge(self)
             for i in 0..<18 {
                 let sign: CGFloat = self == .diwali || self == .valentine ? -1 : 1
                 let x = CGFloat(i * 31 % 113 + 4) + 4 * sin(4 * t + CGFloat(i))
@@ -153,75 +154,17 @@ extension Landscape {
                 switch self {
                 case .spring, .autumn, .valentine, .halloween:
                     if i.isMultiple(of: 2) {
-                        let item =
-                            self == .halloween ? "moon.fill" : (self == .valentine ? "heart.fill" : "leaf.fill")
-                        Paint.symbol(item, x, y, CGFloat(5 + i % 6), self == .halloween ? ground : p.accent)
+                        let drift = self == .autumn ? 6 * sin(t * 6 + Double(i)) : 0
+                        badge?.miniature(
+                            at: Point(x: x + drift, y: y), index: self == .halloween ? i + 1 : i / 2, progress: t)
                     }
+                case .winter where i.isMultiple(of: 4), .christmas where i.isMultiple(of: 4):
+                    badge?.miniature(at: Point(x: x, y: y), index: i / 4, progress: t)
                 default:
                     let d = CGFloat(1 + i % 3)
                     Paint.pill(.at(x, y, d, d), night ? .white : p.accent)
                 }
             }
-        }
-    }
-}
-
-extension Landscape {
-    // A single, finite burst on the existing overlay. The Metal surface uses
-    // bottom-left coordinates and the Core Animation fallback is flipped.
-    func scatter(on root: CALayer, from tip: Point, height: CGFloat, flipped: Bool, duration: Double) {
-        guard self != .classic else { return }
-        let icon: String
-        switch self {
-        case .summer, .newYear: icon = "sparkle"
-        case .christmas, .winter: icon = "snowflake"
-        case .spring: icon = "leaf.fill"
-        case .holi: icon = "circle.fill"
-        default: icon = symbol
-        }
-        let colors: [Ink] = self == .holi ? [.systemPink, .systemYellow, .systemCyan] : [palette.accent]
-        let images = colors.map { ink -> CGImage? in
-            let conf = NSImage.SymbolConfiguration(pointSize: 20, weight: .medium).applying(
-                .init(paletteColors: [ink]))
-            return NSImage(systemSymbolName: icon, accessibilityDescription: nil)?
-                .withSymbolConfiguration(conf)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
-        }
-        let now = CACurrentMediaTime()
-        let rising = self == .diwali || self == .valentine || self == .summer
-        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: tip.x + x, y: flipped ? tip.y + y : height - tip.y - y)
-        }
-        for i in 0..<14 {
-            let sign: CGFloat = i.isMultiple(of: 2) ? 1 : -1
-            let x = sign * CGFloat(22 + i * 11)
-            let fall = CGFloat(35 + i * 23 % 70)
-            let dot = CALayer()
-            dot.contents = images[i % images.count]
-            dot.contentsGravity = .resizeAspect
-            let d = CGFloat(7 + i % 6)
-            dot.bounds = Box(x: 0, y: 0, width: d, height: d)
-            dot.opacity = 0
-            let path = CAKeyframeAnimation(keyPath: "position")
-            let start = point(x, 0)
-            let end = point(x * 1.22, fall)
-            let arc = point(x * 1.22 + sign * 12, fall * 0.44)
-            if self == .newYear || self == .holi {
-                path.values = [point(0, 4), point(x * 0.78, fall * 0.33), end]
-            } else {
-                path.values = rising ? [end, arc, start] : [start, arc, end]
-            }
-            path.calculationMode = .cubic
-            let fade = CAKeyframeAnimation(keyPath: "opacity")
-            fade.values = [0, 0.9, 0.74, 0]
-            let rotate = CABasicAnimation(keyPath: "transform.rotation.z")
-            rotate.fromValue = 0
-            rotate.toValue = sign * (rising ? 0.23 : 1.65)
-            let group = CAAnimationGroup()
-            group.duration = duration * 0.71
-            group.animations = [path, fade, rotate]
-            group.beginTime = now + duration * (0.04 + Double(i % 6) * 0.042)
-            root.addSublayer(dot)
-            dot.add(group, forKey: "season")
         }
     }
 }

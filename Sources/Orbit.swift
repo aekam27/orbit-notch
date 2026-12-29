@@ -37,10 +37,11 @@ final class Orbit: NSObject {
     var screenEffect: ((DisplayCue) -> Bool)?
     var pointerLocation: () -> Point = { NSEvent.mouseLocation }
     private let power = PowerMonitor()
+    private let magSafe = MagSafeMonitor()
     private var ports = ChargingPorts()
     let effects = ScreenOverlay()
 
-    var lightningEffect: ((ChargingPort, Bool) -> TimeInterval?)?
+    var chargingEffect: ((ChargingPort, Bool) -> TimeInterval?)?
     private var powerCard: DispatchWorkItem?
 
     private var pendingBattery = false
@@ -141,7 +142,7 @@ final class Orbit: NSObject {
                 guard let self, self.previewing else { return }
                 switch sample {
                 case .notch(.previewPower(let connected)):
-                    self.presentPower(connected: connected, preview: true)
+                    self.presentPower(.init(port: self.ports.selected, connected: connected), preview: true)
                 case .notch(let flash):
                     self.event = flash
                     self.ui.activityStart = Date()
@@ -183,7 +184,11 @@ final class Orbit: NSObject {
         ui = Interface(notch)
         ui.power = .read()
         _ = ui.batterySteps.sample(ui.power)
-        if monitoring { ports.observe(plugged: ui.power.plugged) }
+        if ui.power.present {
+            ports.observe(
+                plugged: ui.power.plugged,
+                ports: monitor ? ChargingPorts.snapshot(expectAC: ui.power.plugged) : [:])
+        }
         ui.audio = audio.level
         ui.player = audio.player
         ui.reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -207,7 +212,7 @@ final class Orbit: NSObject {
             commitVolume = { [weak self] value in self?.audio.setVolume(value) }
         }
         panel.contentView = surface
-        effects.landscape = ui.landscape
+        syncAppearance()
         if monitor {
             for name in [
                 Notification.Name.NSCalendarDayChanged, .NSSystemTimeZoneDidChange, .NSSystemClockDidChange,
@@ -217,10 +222,9 @@ final class Orbit: NSObject {
             }
         }
         if monitor {
-            power.changed = { [weak self] next in
-                guard let self, self.ui.power != next else { return }
-                self.batteryChanged(next)
-            }
+            power.changed = { [weak self] next in self?.batteryChanged(next) }
+            magSafe.changed = { [weak self] in self?.batteryChanged(.read()) }
+            syncMagSafe()
         }
         audio.volumeChanged = { [weak self] value in
             guard let self else { return }
@@ -258,13 +262,12 @@ final class Orbit: NSObject {
             self, selector: #selector(screenChanged),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         if monitor {
-            if !ui.reducedMotion { Prism.warmUp() }
             screenEffect = { [weak self] cue in
                 guard let self else { return false }
                 return self.effects.play(cue, notch: self.ui.notch)
             }
             effects.didFinish = { [weak self] in self?.scheduleArrival() }
-            lightningEffect = { [weak self] port, connected in
+            chargingEffect = { [weak self] port, connected in
                 guard let self else { return nil }
                 return self.effects.play(port, notch: self.ui.notch, connected: connected)
             }
@@ -316,7 +319,7 @@ final class Orbit: NSObject {
     @objc private func screenChanged() {
         ui.reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         syncDisplayMonitor()
-        if monitoring && !ui.reducedMotion { Prism.warmUp() }
+        syncAppearance()
         guard let current = Notch.current else {
             effects.stop()
             meter.follow(nil)
@@ -336,16 +339,23 @@ final class Orbit: NSObject {
         panel.reveal()
     }
     // MARK: - Power transitions and deferred alerts
-    private func presentPower(connected: Bool, preview: Bool) {
+    private func syncMagSafe() {
+        let enabled =
+            monitoring && !desktop.blocked && ui.power.present && ui.power.plugged && Option.charging.enabled
+        magSafe.follow(enabled)
+    }
+
+    private func presentPower(_ change: ChargingPorts.Change, preview: Bool = false) {
         powerCard?.cancel()
         powerCard = nil
         if event?.powerDetails == true {
             clearFlash()
             refresh(animated: false)
         }
-        let port = preview ? ports.selected : ports.path(connected: connected)
+        let port = change.port
+        let connected = change.connected
         let delay =
-            desktop.blocked || ui.reducedMotion || port == .disabled ? nil : lightningEffect?(port, connected)
+            desktop.blocked || ui.reducedMotion || port == .disabled ? nil : chargingEffect?(port, connected)
         let reveal: () -> Void = { [weak self] in
             guard let self else { return }
             self.powerCard = nil
@@ -354,8 +364,8 @@ final class Orbit: NSObject {
                 self.event = .previewPower(connected)
                 self.ui.activityStart = Date()
                 self.refresh()
-            } else if self.ui.power.plugged == connected && Option.charging.enabled {
-                self.flash(.power, seconds: 2.4)
+            } else if self.ui.power.plugged == (change.magSafeOnly || connected) && Option.charging.enabled {
+                self.flash(change.magSafeOnly ? .magSafe(connected) : .power, seconds: 2.4)
             }
         }
         if let delay, delay > 0 {
@@ -375,9 +385,10 @@ final class Orbit: NSObject {
         }
     }
 
-    func batteryChanged(_ next: Battery) {
+    func batteryChanged(_ next: Battery, snapshot: ChargingPorts.Snapshot? = nil) {
         let before = ui.power
         ui.power = next
+        syncMagSafe()
         if !next.present {
             powerCard?.cancel()
             powerCard = nil
@@ -385,10 +396,12 @@ final class Orbit: NSObject {
             refresh()
             return
         }
+        // Identical battery readings can hide a change at the MagSafe connector.
+        let samplePorts = monitoring && (next.plugged || before.plugged || !before.present)
+        let readings = snapshot ?? (samplePorts ? ChargingPorts.snapshot(expectAC: next.plugged) : [:])
+        let change = ports.observe(plugged: next.plugged, ports: readings)
+        guard before != next || change != nil else { return }
         let crossed = ui.batterySteps.sample(next)
-        if monitoring && (before.plugged != next.plugged || !before.present) {
-            ports.observe(plugged: next.plugged)
-        }
         if next.plugged || next.charging || next.level > 40 || !Option.batterySteps.enabled {
             cancelBatteryAlerts()
         } else if crossed != nil {
@@ -400,11 +413,13 @@ final class Orbit: NSObject {
             event = .reserve(next.level)
             refresh()
         }
-        if Option.charging.enabled && before.present {
-            if next.plugged != before.plugged {
+        if Option.charging.enabled && !desktop.blocked {
+            if let change {
                 stopPreview()
-                presentPower(connected: next.plugged, preview: false)
-            } else if next.plugged && next.level == 100 && before.level != 100 && powerCard == nil {
+                presentPower(change)
+            } else if before.present && next.plugged && next.level == 100 && before.level != 100
+                && powerCard == nil
+            {
                 flash(.power, seconds: 2.4)
             }
         }
@@ -426,10 +441,15 @@ final class Orbit: NSObject {
         DispatchQueue.main.async { [weak self] in self?.updateDay(LocalDay()) }
     }
 
+    func syncAppearance() {
+        effects.landscape = ui.landscape
+        if monitoring && !ui.reducedMotion && ui.landscape == .classic { Prism.warmUp() }
+    }
+
     func updateDay(_ day: LocalDay) {
         guard ui.day != day else { return }
         ui.day = day
-        effects.landscape = ui.landscape
+        syncAppearance()
         ui.sceneStart = Date()
         refresh()
     }
@@ -545,7 +565,7 @@ final class Orbit: NSObject {
 
     func flash(_ value: Flash, seconds: Double) {
         if desktop.blocked || previewing { return }
-        if case .reserve = event, value != .power { return }
+        if case .reserve = event, !value.powerChange { return }
         if case .output = value, event?.powerDetails == true { return }
         if let current = event, current.tall && (value == .task(true) || value == .task(false)) { return }
         expiration?.cancel()
@@ -810,10 +830,12 @@ extension Orbit {
         switch pref {
         case .artwork, .audio: audio.syncArtwork(changed: true)
         case .charging:
+            syncMagSafe()
+            if pref.enabled && monitoring { ports.observe(plugged: ui.power.plugged) }
             if !pref.enabled {
                 powerCard?.cancel()
                 powerCard = nil
-                if event == .power { clearFlash() }
+                if event?.powerChange == true { clearFlash() }
                 showPendingBattery()
                 if effects.cue == nil { effects.stop() }
             }
@@ -900,6 +922,8 @@ extension Orbit {
 
     private func pauseDisplayFeedback() {
         power.setDetailsVisible(false)
+        magSafe.follow(false)
+        ports.forgetContact()
         // A mouse-up or drag-exit can be lost while the screen is asleep.
         ui.pressed = nil
         ui.receiving = false
@@ -961,6 +985,8 @@ extension Orbit {
         syncDisplayMonitor()
         if !desktop.blocked {
             updateDay(LocalDay())
+            if monitoring { ports.observe(plugged: ui.power.plugged) }
+            syncMagSafe()
             refresh(animated: false)
         }
         scheduleCloseCheck()

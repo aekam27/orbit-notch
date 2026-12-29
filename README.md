@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/aekam27/orbit-notch/releases/download/v4.0.1/Orbit-Notch-4.0.1-arm64.dmg"><img src="docs/images/download.svg" width="276" height="62" alt="Download Orbit Notch 4.0.1 for Mac, Apple silicon DMG"></a>
+  <a href="https://github.com/aekam27/orbit-notch/releases/download/v4.0.4/Orbit-Notch-4.0.4-arm64.dmg"><img src="docs/images/download.svg" width="276" height="62" alt="Download Orbit Notch 4.0.4 for Mac, Apple silicon DMG"></a>
 </p>
 
 <p align="center">
@@ -24,34 +24,46 @@
   </picture>
 </p>
 
+**New in 4.0.4** · [Watch the 25-second preview](https://www.dontcare.in/projects/orbit-notch#seasonal-effects) · [Download the video](https://github.com/aekam27/orbit-notch/releases/download/v4.0.4/Orbit-Notch-4.0.4-Seasons.mp4)
+
+Open the lid in winter and a gust of snow rises from the hinge. Unlock an awake Mac in autumn and maple leaves spiral into the camera. All four seasons and six holidays have their own [screen effects](GUIDE.md#screen-effects) and details for music, Bluetooth, Codex, file drops and alerts. **Classic** keeps the original lightning and aurora.
+
+Removing MagSafe now plays the return animation even when a USB-C accessory stays connected. If the Mac switches to battery, Orbit shows **On battery**. If a dock keeps supplying power, it shows **MagSafe removed**.
+
+## Using Orbit
+
 Hover over the camera to see **Today**. The scene changes with the seasons and six holidays. Click the picture to pin a favorite, switch hemispheres or choose **Classic**. The illustration settles after 1.85 seconds. With Reduce Motion on, it opens still.
 
-Version 4.0 retires the focus timer. Click the sound output to open playback controls. When the Mac changes outputs, a brief alert shows the new device. You can disable it under **… → Audio output changes**.
+Click the sound output to open playback controls. When the Mac changes outputs, a brief alert shows the new device. You can disable it under **… → Audio output changes**.
 
 Play a song in Apple Music and the [album cover and six audio bars](docs/images/compact.webp) appear on either side of the camera. Hover to open the player, drag the waveform to skip ahead, or click the sleeve to watch the [record spin with the music](docs/images/visualizer.webp). Move away and Orbit folds back into the notch.
 
-In full screen, the player stays hidden until you hover. Brief alerts and screen effects still appear over the active app.
-
-**4.0.1** includes the accessibility, battery and playback fixes from the 3.8.4 desktop build. VoiceOver can adjust volume and playback position. Battery estimates update without keeping the animation running.
+VoiceOver can adjust volume and playback position. In full screen, the player stays hidden until you hover. Brief alerts and screen effects still appear over the active app.
 
 ## Install
 
-**Orbit 4.0.1 · Build 21** runs on Apple silicon Macs with macOS 14.2 or later. On a display without a notch, it uses the center of the top edge.
+**Orbit 4.0.4 · Build 24** runs on Apple silicon Macs with macOS 14.2 or later. On a display without a notch, it uses the center of the top edge.
 
-1. [Download the DMG](https://github.com/aekam27/orbit-notch/releases/download/v4.0.1/Orbit-Notch-4.0.1-arm64.dmg) and open it. You don’t need Xcode or Terminal to install.
-2. Drag **Orbit Notch** to **Applications** and eject the disk image.
+1. [Download the DMG](https://github.com/aekam27/orbit-notch/releases/download/v4.0.4/Orbit-Notch-4.0.4-arm64.dmg) and open it. You don’t need Xcode or Terminal to install.
+2. Quit any older copy, then drag **Orbit Notch** to **Applications** and eject the disk image.
 3. Open **Orbit Notch** from Applications. Hover at the top center of your display and click **…** to see the menu. Orbit has no Dock icon.
 
 > **First launch** · This release is ad hoc signed and lacks Apple notarization. macOS may block the first launch. If you trust the source and have verified the download, [Apple’s guide](https://support.apple.com/en-us/102445) explains when **System Settings → Privacy & Security → Open Anyway** is available. Never override a malware or damaged-app warning.
 
-[Release notes and SHA-256 checksum](https://github.com/aekam27/orbit-notch/releases/tag/v4.0.1) · [Build from source](#build-from-source)
+[Release notes and SHA-256 checksum](https://github.com/aekam27/orbit-notch/releases/tag/v4.0.4) · [Build from source](#build-from-source)
 
 - **Try it immediately.** Choose **Preview Animations → Play All** to see the effects without starting a song or plugging in a charger.
 - **Start at sign-in.** Choose **Open at Login**. If the menu says **Allow in Login Items…**, select it and approve Orbit in System Settings.
 
 ## Screenshots
 
-These screenshots use the app’s renderer and sample data. The [music demo](docs/images/demo.webp) and full-screen effect examples are from 3.8. Version 4.0 adds scene accents to the effects.
+These screenshots use the app’s renderer and sample data. The seasonal previews below show 4.0.4. The [music demo](docs/images/demo.webp) and Classic previews show 3.8.
+
+| Winter · Lid opening | Spring · Notch details |
+| --- | --- |
+| ![A gust of snow rising from the hinge](docs/images/winter-wake.webp) | ![Pink blossoms around Bluetooth, music, Codex and a battery alert](docs/images/spring-details.webp) |
+| **Summer · Lid opening** | **Autumn · Unlock** |
+| ![A rising sun above ripples of gold light](docs/images/summer-wake.webp) | ![Maple leaves spiralling towards the camera](docs/images/autumn-unlock.webp) |
 
 | Spring | Summer |
 | --- | --- |
@@ -64,7 +76,7 @@ These screenshots use the app’s renderer and sample data. The [music demo](doc
 | ![Snow falling around the winter landscape](docs/images/winter.webp) | ![Five sample files ready to drag from the shelf into another app](docs/images/shelf.webp) |
 | Click the picture to open [Appearance](GUIDE.md#appearance). Click the device name for sound controls. | Drop up to five files or folders on the notch. Drag one into another app to copy it, or click to reveal it in Finder. |
 
-| Charging lightning | Lid opening |
+| Charging in Classic | Lid opening in Classic |
 | --- | --- |
 | ![A blue bolt travels from the MagSafe side of the display to the notch](docs/images/charging.webp) | ![An aurora rises from the hinge across the display](docs/images/wake.webp) |
 | Connect power and a bolt travels to the notch. Unplug and it [travels back to the port](docs/images/unplug.webp). | Open the lid to see the aurora. When you [unlock an awake Mac](docs/images/login.webp), blue and mint trails meet at the notch. |
@@ -135,6 +147,6 @@ Orbit uses Swift, AppKit, Core Audio, and Metal. Run `./build.sh --check` for th
 
 ## License
 
-Copyright © 2026 Aekam Dhillon. Orbit Notch, including version 4.0.1 build 21, is free software under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`).
+Copyright © 2026 Aekam Dhillon. Orbit Notch, including version 4.0.4 build 24, is free software under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`).
 
-You can use, study, modify, and share Orbit. If you distribute a modified version, keep the notices, mark your changes, license it under GPLv3, and provide the corresponding source as the license requires. Orbit comes without warranty. The [release page](https://github.com/aekam27/orbit-notch/releases/tag/v4.0.1) includes the source for the downloadable app.
+You can use, study, modify, and share Orbit. If you distribute a modified version, keep the notices, mark your changes, license it under GPLv3, and provide the corresponding source as the license requires. Orbit comes without warranty. The [release page](https://github.com/aekam27/orbit-notch/releases/tag/v4.0.4) includes the source for the downloadable app.

@@ -1,14 +1,14 @@
-# Reading Orbit 4.0.1
+# Reading Orbit 4.0.4
 
 ### Where the new scenes live
 
-[Season.swift](Sources/Season.swift) selects the scene. [Landscape.swift](Sources/Landscape.swift) draws the card and adds a short burst of particles to the existing overlay. [PanelPresentation.swift](Sources/PanelPresentation.swift) stops requesting frames when the illustration settles or the panel closes. [SeasonChecks.swift](Checks/SeasonChecks.swift) exercises both hemispheres, preferences and the two drawing coordinate systems.
+[Season.swift](Sources/Season.swift) selects the scene. [Landscape.swift](Sources/Landscape.swift) draws the Today card. [SeasonArt.swift](Sources/SeasonArt.swift) draws each motif and shares its image across the screen and notch. [SeasonalDisplay.swift](Sources/SeasonalDisplay.swift) choreographs lid opening and login. [SeasonalCharge.swift](Sources/SeasonalCharge.swift) connects the port to the camera. [SeasonalBadge.swift](Sources/SeasonalBadge.swift) draws compact activities, alerts and the record. [SeasonStage.swift](Sources/SeasonStage.swift) turns sampled positions, sizes and rotations into Core Animation tracks.
 
 Design references included [a compact music player on Dribbble](https://dribbble.com/shots/22265719-Dynamic-Island-Music-player-animation), [an autumn motion study](https://dribbble.com/shots/27724606-Cinematic-Autumn-Forest), [Atoll](https://github.com/Atoll-Labs/Atoll) and [Vortex](https://github.com/twostraws/Vortex). Orbit keeps playback in place while a smaller badge identifies a second activity. The landscape paths and motion are drawn locally with AppKit and Core Animation. No third-party animation library or downloaded artwork is required.
 
 ### Start with one thing you can see
 
-Right-click the notch and choose **Preview Animations → Login**. Watch the two lights meet below the camera. To understand how Orbit does that, follow one animation through five short stops. The file names below are relative to the repository root. Use your editor’s Find command to jump to each name.
+Select **Appearance → Classic**, then right-click the notch and choose **Preview Animations → Login**. Watch the two lights meet below the camera. To understand how Orbit does that, follow one animation through five short stops. The file names below are relative to the repository root. Use your editor’s Find command to jump to each name.
 
 | Step | Open and find | What to look for |
 | --- | --- | --- |
