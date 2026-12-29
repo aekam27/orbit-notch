@@ -1,4 +1,10 @@
-# Orbit Notch 3.8 · Build 16
+# Orbit Notch 4.0 · Build 17
+
+The release checks cover the Today card, all eleven appearances including Classic, pin and reset, holiday boundaries, both hemispheres, daylight saving time and a time zone change. Each scene’s Reduce Motion screenshot must match its settled frame byte for byte. The desktop test opens the sound controls from a simulated output change and verifies that power alerts keep priority.
+
+Run `./build.sh` to build with checks. Run `"build/Orbit Notch.app/Contents/MacOS/OrbitNotch" --replay` for a quick offline calendar check before opening the app. [The two desktop suites](GUIDE.md#building-and-reviewing) need a logged-in Mac. They use synthetic events and a transparent panel. Physical lid movement, sleep, real accessory changes, media permissions and a notarized installation are outside those tests.
+
+## Archived 3.8 review · Build 16
 
 **Maintenance review for Apple silicon**  
 This maintenance build keeps the 3.8 app identifier, preference keys and login item. For a first tour, open [Reading Orbit](READING.md). See [Performance](PERFORMANCE.md) for measurements and limitations.

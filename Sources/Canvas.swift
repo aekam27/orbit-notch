@@ -10,7 +10,6 @@ extension Ink {
             srgbRed: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255,
             blue: CGFloat(hex & 255) / 255, alpha: 1)
     }
-    static let timerHand = Ink(hex: 0xff9f0a)
     static let secondaryText = Ink(white: 0.66, alpha: 1)
     static let quiet = Ink(white: 0.47, alpha: 1)
     static let panel = Ink(white: 0.14, alpha: 1)
@@ -151,30 +150,6 @@ enum Paint {
             Ink(white: 1, alpha: 0.35).setStroke()
             outline.stroke()
         }
-    }
-
-    static func dial(_ center: Point, _ clock: FocusClock, _ now: Date) {
-        let fraction = clock.remaining(now) / clock.total
-        let active = clock.started
-        let tint: Ink = active ? .timerHand : .white
-        func polar(_ angle: CGFloat, _ radius: CGFloat) -> Point {
-            Point(x: center.x + sin(angle) * radius, y: center.y - cos(angle) * radius)
-        }
-        if active {
-            ring(center, 18.5, fraction, tint, width: 2.5)
-        } else {
-            for i in 0..<60 {
-                let major = i % 5 == 0
-                let radian = CGFloat(i) * .pi / 30
-                line(
-                    polar(radian, major ? 15.8 : 18.0), polar(radian, 19.6),
-                    major ? .white : .quiet, major ? 1.25 : 0.7)
-            }
-        }
-        let angle = active ? 2 * .pi * fraction : CGFloat(clock.minutes % 60) * .pi / 30
-        line(polar(angle, -3.0), polar(angle, active ? 13.5 : 14.0), tint, 1.8)
-        pill(.at(center.x, center.y, 4.8, 4.8), tint)
-        pill(.at(center.x, center.y, 1.8, 1.8), .black)
     }
 
     static func battery(_ x: CGFloat, _ y: CGFloat, _ status: Battery) {

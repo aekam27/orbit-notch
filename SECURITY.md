@@ -1,6 +1,6 @@
-# Orbit 3.8 security and privacy
+# Orbit 4.0 security and privacy
 
-**Build 16 uses an ad hoc signature.** It runs as the signed-in user, outside App Sandbox. The app is signed locally with Hardened Runtime. Ad hoc signing provides no verified publisher identity. The [release DMG](https://github.com/aekam27/orbit-notch/releases/tag/v3.8) contains this same app. Neither has a notarization ticket. The published SHA-256 lets you compare your download with the release asset. A successful signature check confirms integrity against that signature and cannot establish that the signer is trustworthy. [Apple code signing guidance](https://developer.apple.com/library/archive/technotes/tn2206/_index.html)
+**Build 17 uses an ad hoc signature.** It runs as the signed-in user, outside App Sandbox. The app is signed locally with Hardened Runtime. Ad hoc signing provides no verified publisher identity. The [release DMG](https://github.com/aekam27/orbit-notch/releases/tag/v3.8) contains this same app. Neither has a notarization ticket. The published SHA-256 lets you compare your download with the release asset. A successful signature check confirms integrity against that signature and cannot establish that the signer is trustworthy. [Apple code signing guidance](https://developer.apple.com/library/archive/technotes/tn2206/_index.html)
 
 ## What changed during the review
 
@@ -37,7 +37,9 @@ The callback reads system-owned buffers, filters two channels separately and pub
 
 **Pasteboard testing.** [FileDrop.swift](Checks/FileDrop.swift) only belongs to the two desktop test builds. The test passes a temporary local file URL from a separate process over a uniquely named [AppKit pasteboard](https://developer.apple.com/documentation/appkit/nspasteboard). The test releases that board afterward and leaves the general clipboard untouched. The installed app contains no test sender. Its drop handler still checks the supplied items and accepts local URLs through the shelf's existing validation. No new entitlements or changes to macOS permissions were needed.
 
-**Persistence.** App preferences hold feature toggles, focus duration and charging-port choice. [Login.swift](Sources/Login.swift) uses the system login item service. Launches respect the existing selection. The application has no network client, analytics, updater, downloaded code, privileged helper or runtime modification of other applications.
+**Appearance.** The scene reads the local date and time zone and uses an offline calendar. It requests no location access. A sound alert can show the local name of the selected output device. Disable **Audio output changes** if you prefer to keep that name off screen.
+
+**Persistence.** App preferences hold feature toggles, the pinned scene, hemisphere, holiday and charging-port choices. [Login.swift](Sources/Login.swift) uses the system login item service. Launches respect the existing selection. The application has no network client, analytics, updater, downloaded code, privileged helper or runtime modification of other applications.
 
 ## Private API exception
 
@@ -57,4 +59,4 @@ codesign -dvv --entitlements - "build/Orbit Notch.app"
 
 Expect the identifier `local.aekam.OrbitNotch`, flags including `adhoc,runtime`, and a single true automation entitlement. Run the login command against the installed bundle to see its actual registration.
 
-This review covers the source and tests for build 16 on the Mac described in [REVIEW.md](REVIEW.md). It cannot exclude all flaws, behavior changes in macOS, malicious code running under the same account, or defects in system frameworks.
+The original review covers the source and tests for build 16 on the Mac described in [REVIEW.md](REVIEW.md). It cannot exclude all flaws, behavior changes in macOS, malicious code running under the same account, or defects in system frameworks.

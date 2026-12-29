@@ -1,0 +1,23 @@
+name: Orbit checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test and build for Apple silicon
+        run: ./build.sh
+      - name: Verify the app and run the offline check
+        run: |
+          app="build/Orbit Notch.app"
+          codesign --verify --strict --verbose=2 "$app"
+          test "$(lipo -archs "$app/Contents/MacOS/OrbitNotch")" = arm64
+          "$app/Contents/MacOS/OrbitNotch" --replay

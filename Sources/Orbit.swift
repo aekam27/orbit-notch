@@ -55,7 +55,6 @@ final class Orbit: NSObject {
     private var noticeEnd: DispatchWorkItem?
     private var hoverWork: DispatchWorkItem?
     private var pointer: Timer?
-    private var tick: Timer?
 
     private let accessories = Accessories()
     private let tasks = TaskSignals()
@@ -105,6 +104,7 @@ final class Orbit: NSObject {
             ("Codex Working", .notch(.previewWork), 2.7),
             ("Codex Done", .notch(.task(true)), 2.15),
             ("Battery Alert", .notch(.reserve(20)), 3.6),
+            ("Audio Output", .notch(.output("Studio Display")), 2.4),
         ] + DisplayCue.allCases.map { ($0.title, Demo.screen($0), $0.duration + 0.42) }
 
     func playPreview(index: Int) {
@@ -176,8 +176,6 @@ final class Orbit: NSObject {
         monitoring = monitor
         audio = AudioMonitor(monitor: monitor)
         ui = Interface(notch)
-        let minutes = UserDefaults.standard.integer(forKey: "focusMinutes")
-        if (1...90).contains(minutes) { ui.clock = FocusClock(minutes: minutes) }
         ui.power = .read()
         _ = batterySteps.sample(ui.power)
         if monitoring { ports.observe(plugged: ui.power.plugged) }
@@ -203,11 +201,19 @@ final class Orbit: NSObject {
             commitSeek = { [weak self] target in self?.song.commit(target) }
         }
         panel.contentView = surface
+        effects.landscape = ui.landscape
+        if monitor {
+            for name in [
+                Notification.Name.NSCalendarDayChanged, .NSSystemTimeZoneDidChange, .NSSystemClockDidChange,
+            ] {
+                NotificationCenter.default.addObserver(
+                    self, selector: #selector(calendarChanged), name: name, object: nil)
+            }
+        }
         if monitor { power.changed = { [weak self] in self?.batteryChanged($0) } }
         audio.volumeChanged = { [weak self] value in
             guard let self else { return }
-            self.ui.audio = value
-            if self.isOpen { self.surface.needsDisplay = true }
+            self.applyOutput(value)
         }
         audio.playerChanged = { [weak self] value in
             self?.applyPlayer(value)
@@ -266,7 +272,7 @@ final class Orbit: NSObject {
         DistributedNotificationCenter.default().removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         NotificationCenter.default.removeObserver(self)
-        for timer in [pointer, tick] { timer?.invalidate() }
+        pointer?.invalidate()
     }
     func show(expanded: Bool = true) {
         if !monitoring { presentation.normalAlpha = panel.alphaValue }
@@ -284,6 +290,7 @@ final class Orbit: NSObject {
     }
     @objc private func wakeMeter() {
         desktop.wake()
+        updateDay(LocalDay())
         if monitoring && (desktop.locked || Self.lockedSession == true) { leftDesktop() }
         audio.setBlocked(desktop.blocked)
         screenChanged()
@@ -312,7 +319,6 @@ final class Orbit: NSObject {
         batteryChanged(.read())
         audio.refreshPlaying()
         refresh(animated: false)
-        timerTick()
         panel.reveal()
     }
     // MARK: - Power transitions and deferred alerts
@@ -386,6 +392,29 @@ final class Orbit: NSObject {
     }
 
     // MARK: - Player and face selection
+    @objc private func calendarChanged() {
+        DispatchQueue.main.async { [weak self] in self?.updateDay(LocalDay()) }
+    }
+
+    func updateDay(_ day: LocalDay) {
+        guard ui.day != day else { return }
+        ui.day = day
+        effects.landscape = ui.landscape
+        ui.sceneStart = Date()
+        refresh()
+    }
+
+    func applyOutput(_ value: SoundLevel) {
+        let old = ui.audio.device
+        ui.audio = value
+        if isOpen { surface.needsDisplay = true }
+        guard !isOpen, Option.output.enabled, value.device != old,
+            old != "Sound Output", value.device != "Sound Output",
+            let label = DisplayText.clean(value.device)
+        else { return }
+        flash(.output(label), seconds: 2.4)
+    }
+
     func applyPlayer(_ value: Player?) {
         let wasPlaying = ui.player?.music == true && ui.player?.playing == true
         if value?.music != true || value?.playing == true {
@@ -416,7 +445,6 @@ final class Orbit: NSObject {
         if let event, !desktop.blocked { return .flash(event) }
         if fullScreen { return .hidden }
         if (ui.musicVisible || pauseGrace != nil) && ui.player?.music == true { return .playing }
-        if ui.clock.started { return .timer }
         if ui.musicVisible { return .playing }
         if ui.coding { return .coding }
         if !ui.shelf.urls.isEmpty { return .shelf }
@@ -477,10 +505,9 @@ final class Orbit: NSObject {
 
     // MARK: - Temporary notifications
     func flash(_ value: Flash, seconds: Double) {
-        if desktop.blocked || (previewing && value != .complete) { return }
-        if value == .complete { stopPreview() }
-        if event == .complete && value != .complete { return }
-        if case .reserve = event, value != .power && value != .complete { return }
+        if desktop.blocked || previewing { return }
+        if case .reserve = event, value != .power { return }
+        if case .output = value, event?.powerDetails == true { return }
         if let current = event, current.tall && (value == .task(true) || value == .task(false)) { return }
         expiration?.cancel()
         ui.activityStart = Date()
@@ -573,12 +600,9 @@ final class Orbit: NSObject {
         hoverWork = nil
         suppressHover = false
         ui.page = page ?? (shelf ? .files : ui.preferredPage)
+        if ui.page == .today { ui.sceneStart = Date() }
         isOpen = true
         edge.stop()
-        if event == .complete {
-            event = nil
-            message("Focus complete")
-        }
         closeAfter = Date().addingTimeInterval(fullScreen ? 0.24 : grace)
         refresh()
         scheduleCloseCheck()
@@ -595,28 +619,9 @@ final class Orbit: NSObject {
         showPendingBattery()
         refresh()
     }
-    // MARK: - Focus timer
-    func updateTick() {
-        tick?.invalidate()
-        tick = nil
-        guard ui.clock.running else { return }
-        let next = ui.clock.remaining()
-        let fraction = next - floor(next)
-        let first = Date().addingTimeInterval((fraction > 0.015 ? fraction : 1) + 0.012)
-        let t = Timer(fire: first, interval: 1, repeats: true) { [weak self] _ in self?.timerTick() }
-        tick = t
-        RunLoop.main.add(t, forMode: .common)
-    }
-    private func timerTick() {
-        if ui.clock.finishIfDue() {
-            updateTick()
-            if isOpen { message("Focus complete") }
-            flash(.complete, seconds: 8)
-        }
-        surface.needsDisplay = true
-    }
     private func switchPage(_ page: Section) {
         ui.page = page
+        if page == .today { ui.sceneStart = Date() }
         if page == .energy { closeAfter = Date().addingTimeInterval(2) }
         ui.hovered = nil
         ui.banner = nil
@@ -629,8 +634,17 @@ final class Orbit: NSObject {
         case .expand: expand(shelf: surface.face == .shelf, grace: 2)
         case .fold: fold(manual: true)
         case .page: switchPage(.files)
-        case .timerPage: switchPage(.timer)
-        case .audioPage: switchPage(.media)
+        case .todayPage: switchPage(.today)
+        case .audioPage:
+            if isOpen {
+                switchPage(.media)
+            } else {
+                if case .output = event {
+                    expiration?.cancel()
+                    event = nil
+                }
+                expand(grace: 2, page: .media)
+            }
         case .energyPage:
             ui.energyStart = Date()
             if isOpen {
@@ -653,15 +667,7 @@ final class Orbit: NSObject {
             if isOpen { switchPage(.media) } else { expand(grace: 1.5, page: .media) }
         case .seek: break
         case .options: options()
-        case .duration: durations()
-        case .start:
-            ui.clock.toggle()
-            updateTick()
-            refresh()
-        case .reset:
-            ui.clock.reset()
-            updateTick()
-            refresh()
+        case .appearance: appearanceMenu()
         case .mute: audio.toggleMute()
         case .volume: break
         case .clear:
@@ -761,6 +767,11 @@ extension Orbit {
             syncDisplayMonitor()
             if !pref.enabled { effects.stop() }
         case .batterySteps: if !pref.enabled { pendingBattery = false }
+        case .output:
+            if !pref.enabled, case .output = event {
+                expiration?.cancel()
+                event = nil
+            }
         case .bluetooth:
             if pref.enabled { accessories.start() } else { accessories.stop() }
         case .codex:

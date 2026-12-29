@@ -33,6 +33,7 @@ if CommandLine.arguments.contains("--icon") {
     exit(0)
 }
 
+SeasonChecks.run()
 let now = Date(timeIntervalSinceReferenceDate: 825173.1)
 let n = Notch(center: 756, top: 982, cutout: 185, depth: 32)
 let ui = Interface(n)
@@ -69,11 +70,44 @@ func preview(_ name: String, _ face: Face) {
         precondition(ui.hits.map(\.action) == hits.map(\.action) && ui.hits.map(\.rect) == hits.map(\.rect))
     }
 }
+let samples: [(Landscape, String)] = [
+    (.spring, "2027-04-12"), (.summer, "2027-07-09"), (.autumn, "2027-10-05"), (.winter, "2026-12-29"),
+    (.newYear, "2027-01-01"), (.valentine, "2027-02-14"), (.holi, "2027-03-22"), (.diwali, "2027-10-29"),
+    (.halloween, "2027-10-31"), (.christmas, "2026-12-25"), (.classic, "2026-12-29"),
+]
+ui.appearance = Appearance()
+for (scene, stamp) in samples {
+    ui.day = SeasonChecks.date(stamp)
+    ui.appearance.pinned = scene == .classic ? .classic : nil
+    precondition(ui.landscape == scene)
+    let name = "Scene-\(scene.rawValue)"
+    ui.sceneStart = .distantPast
+    preview(name, .open)
+    precondition(ui.hits.filter { $0.action == .appearance }.count == 1)
+    for hit in ui.hits { precondition(ui.hit(hit.rect.center) == hit.action) }
+    ui.sceneStart = now
+    ui.reducedMotion = true
+    preview("Still", .open)
+    let settled = try! Data(contentsOf: dir.appendingPathComponent(name + ".png"))
+    let still = try! Data(contentsOf: dir.appendingPathComponent("Still.png"))
+    precondition(settled == still, "Reduce Motion must show the settled scene")
+    ui.reducedMotion = false
+    if CommandLine.arguments.contains("--frames") && scene != .classic {
+        for frame in 0..<38 {
+            autoreleasepool {
+                ui.sceneStart = now.addingTimeInterval(-Double(frame) * 0.05)
+                preview(name + String(format: "-%02d", frame), .open)
+            }
+        }
+    }
+}
+ui.appearance = Appearance()
+ui.sceneStart = .distantPast
 ui.activityStart = now
 preview("Home", .open)
 ui.page = .media
 preview("Audio", .open)
-ui.page = .timer
+ui.page = .today
 preview("Idle", .idle)
 ui.activityStart = now.addingTimeInterval(-1.02)
 preview("Power", .flash(.power))
@@ -85,18 +119,15 @@ ui.energyStart = now.addingTimeInterval(-2)
 ui.power = Battery(level: 32, plugged: false, charging: false, present: true, minutesLeft: 109)
 preview("Details", .open)
 ui.power = Battery(level: 100, plugged: true, charging: false, present: true)
-ui.page = .timer
+ui.page = .today
 preview("Connected", .flash(.link("AirPods Pro", "airpodspro", true)))
 preview("Lost", .flash(.link("Wireless Headphones with a Long Name", "headphones", false)))
 preview("Codex", .coding)
 preview("TaskDone", .flash(.task(true)))
 preview("DemoTrack", .flash(.previewTrack))
-preview("Finished", .flash(.complete))
 preview("Files", .flash(.files(2)))
-precondition(ui.clock.label(now) == "25:00")
-ui.clock.toggle(now.addingTimeInterval(-293))
-precondition(ui.clock.label(now) == "20:07")
-preview("Focus", .timer)
+preview("Output", .flash(.output("Studio Display")))
+precondition(ui.hits.contains { $0.action == .audioPage })
 ui.player = Player(
     id: "com.apple.Music", name: "Music", icon: nil, title: "A very long media title that should fit",
     artist: "Artist name", playing: true)
@@ -153,15 +184,11 @@ ui.timeline = SongPosition(identity: "another", duration: 191, seconds: 0, sampl
 precondition(ui.releaseSeek(ui.plot.center) == nil)
 ui.history.push(MusicBands(), at: 10.0)
 precondition(!ui.history.hasSignal && ui.history[2] == MusicBands())
-ui.page = .timer
+ui.page = .today
 preview("Music", .playing)
-ui.clock.toggle(now)
-precondition(ui.clock.label(now.addingTimeInterval(91)) == "20:07")
-preview("Pause", .open)
-ui.clock.toggle(now.addingTimeInterval(100))
-precondition(!ui.clock.finishIfDue(now.addingTimeInterval(1306)))
-precondition(ui.clock.finishIfDue(now.addingTimeInterval(1307)))
-precondition(!ui.clock.started && ui.clock.label(now) == "25:00")
+ui.coding = true
+preview("MusicAndCode", .playing)
+ui.coding = false
 ui.page = .files
 preview("Empty", .open)
 let files = ["Brief.pdf", "Photos.zip", "Notes.txt", "Picture.png", "Slides.pptx", "Extra.docx"].map {
@@ -174,11 +201,11 @@ ui.shelf.forget(files[1])
 precondition(ui.shelf.urls.count == 4)
 ui.shelf.clear()
 precondition(ui.shelf.urls.isEmpty)
-for face in [Face.idle, .open, .timer, .playing, .hidden] {
+for face in [Face.idle, .open, .playing, .hidden] {
     let frame = n.frame(for: face.size(n))
     precondition(frame.midX == n.center && frame.maxY == n.top)
 }
-print("Timer, shelf and geometry checks passed.")
+print("Today, shelf and geometry checks passed.")
 
 for address in [
     "https://example.invalid/a", "file://remote.invalid/a", "file:///tmp/b%00d", "file:///tmp/a?query",

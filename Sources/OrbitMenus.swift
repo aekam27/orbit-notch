@@ -33,6 +33,9 @@ extension Orbit {
     func options() {
         let menu = NSMenu()
         menu.addItem(loginItem())
+        let appearance = item(menu, "Appearance")
+        appearance.isEnabled = true
+        appearance.submenu = themeChoices()
         previewsMenu(menu)
         if bluetoothDenied { _ = item(menu, "Bluetooth Privacy Settings…", #selector(bluetoothPrivacy)) }
         if audio.artwork.denied { _ = item(menu, "Music Automation Settings…", #selector(musicPrivacy)) }
@@ -120,24 +123,50 @@ extension Orbit {
         togglePreference(pref)
     }
 
-    func durations() {
+    func appearanceMenu() { popup(themeChoices()) }
+
+    private func themeChoices() -> NSMenu {
         let menu = NSMenu()
-        _ = item(menu, ui.clock.started ? "Choose a new length to reset" : "Focus duration")
-        for minutes in [1, 5, 10, 15, 20, 25, 30, 45, 50, 60, 90] {
-            let b = item(menu, minutes == 1 ? "1 minute" : "\(minutes) minutes", #selector(selectTime(_:)))
-            b.state = minutes == ui.clock.minutes ? .on : .off
-            b.tag = minutes
+        menu.autoenablesItems = false
+        let current = ui.appearance
+        let automatic = item(menu, "Automatic", #selector(selectLandscape(_:)))
+        automatic.state = current.pinned == nil ? .on : .off
+        let south = item(menu, "Southern Hemisphere", #selector(changeHemisphere))
+        south.state = current.southern ? .on : .off
+        let holidays = item(menu, "Holiday scenes", #selector(changeHolidays))
+        holidays.state = current.holidays ? .on : .off
+        menu.addItem(.separator())
+        _ = item(menu, "Pin a scene")
+        for scene in Landscape.allCases {
+            if scene == .newYear || scene == .classic { menu.addItem(.separator()) }
+            let b = item(menu, scene.rawValue, #selector(selectLandscape(_:)))
+            b.representedObject = scene.rawValue
+            b.image = NSImage(systemSymbolName: scene.symbol, accessibilityDescription: nil)
+            b.state = current.pinned == scene ? .on : .off
         }
-        popup(menu)
+        return menu
     }
-    @objc private func selectTime(_ sender: NSMenuItem) {
-        if (1...90).contains(sender.tag), sender.tag != ui.clock.minutes {
-            ui.clock = FocusClock(minutes: sender.tag)
-            UserDefaults.standard.set(sender.tag, forKey: "focusMinutes")
-            updateTick()
-            refresh()
-        }
+
+    @objc private func selectLandscape(_ sender: NSMenuItem) {
+        ui.appearance.pinned = (sender.representedObject as? String).flatMap(Landscape.init(rawValue:))
+        applyAppearance()
     }
+    @objc private func changeHemisphere() {
+        ui.appearance.southern.toggle()
+        ui.appearance.pinned = nil
+        applyAppearance()
+    }
+    @objc private func changeHolidays() {
+        ui.appearance.holidays.toggle()
+        ui.appearance.pinned = nil
+        applyAppearance()
+    }
+    private func applyAppearance() {
+        ui.appearance.write()
+        effects.landscape = ui.landscape
+        expand(grace: 2.5, page: .today)
+    }
+
     func mediaHelp() {
         let menu = NSMenu()
         _ = item(menu, "System media keys need Accessibility access")

@@ -29,6 +29,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         orbit?.panel.shutDown()
     }
 }
+if CommandLine.arguments.dropFirst().first == "--replay" {
+    exit(DayReplay.run() ? 0 : 1)
+}
 Login.handleSetup()
 let app = NSApplication.shared
 let delegate = AppDelegate()

@@ -1,8 +1,8 @@
 import AppKit
 
 enum Action: Hashable {
-    case expand, fold, page, timerPage, audioPage, options, player, previous, play, next, volume, mute
-    case duration, start, reset
+    case expand, fold, page, todayPage, audioPage, options, player, previous, play, next, volume, mute
+    case appearance
     case file(URL)
     case forget(URL)
     case clear
@@ -15,11 +15,15 @@ struct Hit {
     var help: String
 }
 
-enum Section { case timer, media, files, energy }
+enum Section { case today, media, files, energy }
 
 final class Interface {
     var notch: Notch
-    var clock = FocusClock()
+    var day = LocalDay()
+    var appearance = Appearance.read()
+    var landscape: Landscape { appearance.scene(on: day) }
+    var sceneStart = Date.distantPast
+    var accent: Ink { landscape.palette.accent }
     var power = Battery()
     var audio = SoundLevel()
     var player: Player? {
@@ -122,14 +126,13 @@ final class Interface {
     var shelf = Shelf() {
         didSet { fileIcons = fileIcons.filter { shelf.urls.contains($0.key) } }
     }
-    var page: Section = .timer
+    var page: Section = .today
     var shelfOpen: Bool { page == .files }
     var preferredPage: Section {
         if player?.music == true && musicVisible { return .media }
-        if clock.started { return .timer }
         if player?.music == true && pausedBands != nil && Option.audio.enabled { return .media }
         if player?.playing == true && Option.audio.enabled { return .media }
-        return .timer
+        return .today
     }
     var receiving = false
     var banner: String?
@@ -219,7 +222,9 @@ final class Interface {
             shape.fill()
         }
         if !face.expanded {
-            if case .flash(let event) = face, event.powerDetails {
+            if case .flash(.output) = face {
+                hits.append(Hit(action: .audioPage, rect: box, help: "Show sound output"))
+            } else if case .flash(let event) = face, event.powerDetails {
                 hits.append(Hit(action: .energyPage, rect: box, help: "Show battery details"))
             } else {
                 hits.append(Hit(action: .expand, rect: box, help: "Open Orbit"))
@@ -272,6 +277,15 @@ final class Interface {
             if paused || awaitingLevels {
                 Paint.symbol(paused ? "pause.fill" : "music.note", r, y, 12, player?.cover?.accent ?? .white)
             }
+            // A second activity gets a small badge while the music keeps its place.
+            if coding || !shelf.urls.isEmpty {
+                let badge = Point(x: l + 10, y: y + 6)
+                Paint.pill(.at(badge.x, badge.y, 15, 15), .black)
+                Paint.pill(.at(badge.x, badge.y, 12, 12), accent)
+                Paint.symbol(
+                    coding ? "chevron.left.forwardslash.chevron.right" : "tray.fill",
+                    badge.x, badge.y, 7, .black, .bold)
+            }
         case .flash(.previewTrack):
             Motion.record(Motion.sample, icon: nil, l, r, y, time, growth: 1)
         case .coding, .flash(.previewWork):
@@ -282,12 +296,8 @@ final class Interface {
             Motion.connection(label, glyph, connected, size, elapsed(now))
         case .flash(.previewPower(let on)):
             Motion.power(Battery(level: 76, plugged: on, charging: on, present: true), size, elapsed(now))
-        case .timer:
-            Paint.ring(Point(x: l, y: y), 9.25, clock.remaining(now) / clock.total, .timerHand, width: 2.25)
-            if !clock.running { Paint.symbol("pause.fill", l, y, 7, .timerHand) }
-            Paint.label(clock.label(now), r - 30, y, 60, 13, .semibold, .timerHand, .center, digits: true)
         case .shelf:
-            Paint.symbol("tray.full.fill", l, y, 14, .white)
+            Paint.symbol("tray.full.fill", l, y, 14, accent)
             Paint.pill(.at(r, y, 18, 18), .white)
             Paint.label(String(shelf.urls.count), r - 9, y, 18, 11, .bold, .black, .center)
         case .flash(.power):
@@ -297,13 +307,12 @@ final class Interface {
                 level: level, plugged: false, charging: false, present: true,
                 minutesLeft: power.level == level ? power.minutesLeft : nil)
             Motion.reserve(value, size, elapsed(now), reducedMotion)
-        case .flash(.complete):
-            Paint.label("Timer ended", l - 44, y, 88, 12, .medium, .timerHand, .center)
-            Paint.pill(.at(r - 31, y, 16, 16), .timerHand)
-            Motion.drawCheck(.init(x: r - 31, y: y), .black, Motion.smooth(elapsed(now) / 0.4))
-            Paint.label("\(clock.minutes) min", r - 17, y, 60, 13, .semibold, .white)
+        case .flash(.output(let device)):
+            Paint.symbol("hifispeaker.fill", l - 30, y, 14, accent)
+            Paint.label("Output", l - 15, y, 62, 12, .semibold, accent)
+            Paint.label(device, r - 48, y, 96, 12, .medium, .white, .center, middle: true)
         case .flash(.files(let n)):
-            Paint.symbol("tray.and.arrow.down.fill", l, y, 15, .white)
+            Paint.symbol("tray.and.arrow.down.fill", l, y, 15, accent)
             Paint.label("\(n) added", r - 36, y, 72, 13, .semibold, .white, .center)
         case .flash(.notice(let s)):
             Paint.label(s, l - 67, y, 134, 12, .semibold, .white, .center)
@@ -319,7 +328,7 @@ final class Interface {
         // All navigation stays in the two unobscured menu bar areas.
         hits.append(Hit(action: .fold, rect: .at(center, top / 2, notch.cutout, top), help: "Collapse"))
         let pages: [(Section, Action, String, String)] = [
-            (.timer, .timerPage, "timer", "Timer"),
+            (.today, .todayPage, landscape.symbol, "Today and appearance"),
             (.media, .audioPage, "waveform", "Sound and playback"),
             (.files, .page, shelf.urls.isEmpty ? "tray" : "tray.full.fill", "File shelf"),
         ]
@@ -327,8 +336,7 @@ final class Interface {
             let x = CGFloat(34 + index * 30)
             let active = page == info.0
             let hot = button(info.1, .at(x, y, 27, 25), info.3, active ? .panel : nil, radius: 8)
-            let color: Ink =
-                info.0 == .timer && clock.started ? .timerHand : (active || hot ? .white : .secondaryText)
+            let color: Ink = active ? accent : (hot ? .white : .secondaryText)
             Paint.symbol(info.2, x, y, 13, color, .medium)
         }
         if coding {
@@ -345,7 +353,7 @@ final class Interface {
         button(.options, .at(w - 29, y, 27, 25), "Options", radius: 8)
         Paint.symbol("ellipsis", w - 29, y, 13, .secondaryText, .semibold)
         switch page {
-        case .timer: timerBody(top + 35, w, now)
+        case .today: todayBody(top, w, now)
         case .energy: energyBody(top, w, now)
         case .media:
             if let player, face == .scope {
@@ -357,7 +365,7 @@ final class Interface {
             }
         case .files: trayBody(top, w)
         }
-        if page != .files && page != .energy && size.height <= notch.tall { sound(top + 79, w, now) }
+        if page == .media && size.height <= notch.tall { sound(top + 79, w, now) }
         if let banner {
             let bar = Box.at(center, top + 49, w - 46, 75)
             Paint.pill(bar, .panel, 15)
@@ -365,23 +373,41 @@ final class Interface {
         }
     }
 
-    private func timerBody(_ y: CGFloat, _ w: CGFloat, _ now: Date) {
-        let hot = button(.duration, .at(109, y, 173, 51), "Choose timer duration", radius: 12)
-        Paint.dial(Point(x: 50, y: y), clock, now)
-        Paint.label(clock.label(now), 85, y, 85, 29, .regular, .white, .left, digits: true)
-        Paint.symbol("chevron.down", 178, y + 1, 10, hot ? .white : .secondaryText, .semibold)
-
-        let right = w - 48
-        if clock.started {
-            button(.reset, .at(right - 49, y, 39, 39), "Reset", .panel)
-            Paint.symbol("arrow.counterclockwise", right - 49, y, 16, .white, .medium)
+    private func todayBody(_ top: CGFloat, _ w: CGFloat, _ now: Date) {
+        let theme = landscape
+        let x: CGFloat = 160
+        let art = Box(x: 23, y: top + 7, width: 121, height: 78)
+        let progress = reducedMotion ? 1 : max(0, min(1, now.timeIntervalSince(sceneStart) / Landscape.duration))
+        button(.appearance, art, "\(day.heading), \(theme.rawValue). Choose appearance")
+        theme.draw(in: art, phase: progress)
+        if hovered == .appearance {
+            Paint.pill(.at(art.maxX - 15, art.maxY - 15, 22, 22), Ink.black.withAlphaComponent(0.65))
+            Paint.symbol("paintpalette.fill", art.maxX - 15, art.maxY - 15, 12)
         }
-        let running = clock.running
-        let tint: Ink = clock.started ? .timerHand : .white
-        let background = clock.started ? tint.withAlphaComponent(0.20) : Ink.panel
-        let title = running ? "Pause timer" : (clock.started ? "Resume timer" : "Start timer")
-        button(.start, .at(right, y, 41, 41), title, background)
-        Paint.symbol(running ? "pause.fill" : "play.fill", right + (running ? 0 : 1), y, 16, tint, .medium)
+        let end = w - 25
+        Paint.label(day.heading, x, top + 18, 135, 18, .semibold)
+        Paint.label(theme.rawValue, x + 132, top + 19, end - x - 132, 12, .medium, accent, .right)
+        let song = Option.audio.enabled ? player : nil
+        let output = DisplayText.clean(audio.device) ?? "Sound Output"
+        let route = song?.playing == true ? (song?.title ?? song?.name ?? output) : output
+        button(
+            .audioPage, Box(x: x - 4, y: top + 32, width: end - x + 8, height: 26),
+            "Sound and playback, \(route)", radius: 7)
+        Paint.symbol(song?.playing == true ? "waveform" : audio.icon, x + 8, top + 45, 12, accent)
+        Paint.label(route, x + 24, top + 45, end - x - 42, 12.5, .medium, .white)
+        Paint.symbol("chevron.right", end - 5, top + 45, 10, .quiet)
+        let count = shelf.urls.count
+        let files = count == 0 ? "File shelf" : (count == 1 ? "1 item" : "\(count) items")
+        button(.page, .at(x + 46, top + 73, 97, 26), "File shelf, \(count) items", .panel, radius: 10)
+        Paint.symbol(count == 0 ? "tray" : "tray.full.fill", x + 14, top + 73, 12, accent)
+        Paint.label(files, x + 28, top + 73, 65, 11.5, .medium)
+        if coding {
+            Paint.symbol("chevron.left.forwardslash.chevron.right", end - 114, top + 73, 11, Motion.ice)
+            Paint.label("Codex working", end - 100, top + 73, 100, 11.5, .medium, Motion.ice, .right)
+        } else if power.present {
+            button(.energyPage, .at(end - 63, top + 73, 126, 26), "Power, \(power.caption)", radius: 9)
+            Paint.label(power.caption, end - 124, top + 73, 124, 11.5, .medium, .secondaryText, .right)
+        }
     }
 
     private func energyBody(_ top: CGFloat, _ w: CGFloat, _ now: Date) {

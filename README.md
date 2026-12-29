@@ -1,11 +1,11 @@
 <h1 align="center">Orbit Notch</h1>
 
 <p align="center">
-  Apple Music controls, a focus timer, and a file shelf in your MacBook’s notch.
+  A seasonal view, Apple Music controls and a file shelf around your MacBook’s camera.
 </p>
 
 <p align="center">
-  <a href="https://github.com/aekam27/orbit-notch/releases/download/v3.8/Orbit-Notch-3.8-arm64.dmg"><img src="docs/images/download.svg" width="276" height="62" alt="Download Orbit Notch 3.8 for Mac, Apple silicon DMG"></a>
+  <a href="https://github.com/aekam27/orbit-notch/releases/download/v4.0/Orbit-Notch-4.0-arm64.dmg"><img src="docs/images/download.svg" width="276" height="62" alt="Download Orbit Notch 4.0 for Mac, Apple silicon DMG"></a>
 </p>
 
 <p align="center">
@@ -19,10 +19,14 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/demo.webp">
-    <img src="docs/images/player.png" width="100%" alt="Orbit expands from the MacBook camera cutout to show a record sleeve, playback controls, a seekable waveform, and the time remaining.">
+    <source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/winter-motion.webp">
+    <img src="docs/images/winter.webp" width="100%" alt="A winter moon above a snowy forest beside the date, sound output, file shelf and charge status.">
   </picture>
 </p>
+
+Hover over the camera to see **Today**. The scene changes with the seasons and six holidays. Click the picture to pin a favorite, switch hemispheres or choose **Classic**. The illustration settles after 1.85 seconds. With Reduce Motion on, it opens still.
+
+Version 4.0 retires the focus timer. Click the sound output to open playback controls. When the Mac changes outputs, a brief alert shows the new device. You can disable it under **… → Audio output changes**.
 
 Play a song in Apple Music and the [album cover and six audio bars](docs/images/compact.webp) appear on either side of the camera. Hover to open the player, drag the waveform to skip ahead, or click the sleeve to watch the [record spin with the music](docs/images/visualizer.webp). Move away and Orbit folds back into the notch.
 
@@ -30,27 +34,33 @@ In full screen, the player stays hidden until you hover. Brief alerts and screen
 
 ## Install
 
-**Orbit 3.8 · Build 16** runs on Apple silicon Macs with macOS 14.2 or later. On a display without a notch, it uses the center of the top edge.
+**Orbit 4.0 · Build 17** runs on Apple silicon Macs with macOS 14.2 or later. On a display without a notch, it uses the center of the top edge.
 
-1. [Download the DMG](https://github.com/aekam27/orbit-notch/releases/download/v3.8/Orbit-Notch-3.8-arm64.dmg) and open it. You don’t need Xcode or Terminal to install.
+1. [Download the DMG](https://github.com/aekam27/orbit-notch/releases/download/v4.0/Orbit-Notch-4.0-arm64.dmg) and open it. You don’t need Xcode or Terminal to install.
 2. Drag **Orbit Notch** to **Applications** and eject the disk image.
 3. Open **Orbit Notch** from Applications. Hover at the top center of your display and click **…** to see the menu. Orbit has no Dock icon.
 
 > **First launch** · This release is ad hoc signed and lacks Apple notarization. macOS may block the first launch. If you trust the source and have verified the download, [Apple’s guide](https://support.apple.com/en-us/102445) explains when **System Settings → Privacy & Security → Open Anyway** is available. Never override a malware or damaged-app warning.
 
-[Release notes and SHA-256 checksum](https://github.com/aekam27/orbit-notch/releases/tag/v3.8) · [Build from source](#build-from-source)
+[Release notes and SHA-256 checksum](https://github.com/aekam27/orbit-notch/releases/tag/v4.0) · [Build from source](#build-from-source)
 
 - **Try it immediately.** Choose **Preview Animations → Play All** to see the effects without starting a song or plugging in a charger.
 - **Start at sign-in.** Choose **Open at Login**. If the menu says **Allow in Login Items…**, select it and approve Orbit in System Settings.
 
 ## Screenshots
 
-The [six-second preview](docs/images/demo.webp) and screenshots use Orbit’s own interface, sample artwork, and simulated activity.
+These screenshots use the app’s renderer and sample data. The [music demo](docs/images/demo.webp) and full-screen effect examples are from 3.8. Version 4.0 adds scene accents to the effects.
 
-| Focus timer | File shelf |
+| Spring | Summer |
 | --- | --- |
-| ![A running timer with 20 minutes and 7 seconds left, reset, pause, and volume controls](docs/images/timer.webp) | ![Five sample files ready to drag from the shelf into another app](docs/images/shelf.webp) |
-| Click the time to pick a duration. Start the timer to see the countdown beside the camera. | Drop up to five files or folders on the notch. Drag one into another app to copy it, or click to reveal it in Finder. |
+| ![Spring blossoms on the Today card](docs/images/spring.webp) | ![Sunlight over the water in summer](docs/images/summer.webp) |
+| **Autumn** | **Diwali** |
+| ![Autumn leaves against a warm sky](docs/images/autumn.webp) | ![Three glowing lamps on Diwali](docs/images/diwali.webp) |
+
+| Today | File shelf |
+| --- | --- |
+| ![Snow falling around the winter landscape](docs/images/winter.webp) | ![Five sample files ready to drag from the shelf into another app](docs/images/shelf.webp) |
+| Click the picture to open [Appearance](GUIDE.md#appearance). Click the device name for sound controls. | Drop up to five files or folders on the notch. Drag one into another app to copy it, or click to reveal it in Finder. |
 
 | Charging lightning | Lid opening |
 | --- | --- |
@@ -61,7 +71,7 @@ Click the battery percentage for [time remaining and the next alert](docs/images
 
 ## Permissions and privacy
 
-The timer and shelf work without extra permissions. When macOS asks, allow the features you want. Review your choices in **System Settings → Privacy & Security**.
+Today and the file shelf work without extra permissions. When macOS asks, allow the features you want. Review your choices in **System Settings → Privacy & Security**.
 
 | Permission | What it enables |
 | --- | --- |
@@ -123,6 +133,6 @@ Orbit uses Swift, AppKit, Core Audio, and Metal. Run `./build.sh --check` for th
 
 ## License
 
-Copyright © 2026 Aekam Dhillon. Orbit Notch, including version 3.8 build 16, is free software under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`).
+Copyright © 2026 Aekam Dhillon. Orbit Notch, including version 4.0 build 17, is free software under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`).
 
-You can use, study, modify, and share Orbit. If you distribute a modified version, keep the notices, mark your changes, license it under GPLv3, and provide the corresponding source as the license requires. Orbit comes without warranty. The [release page](https://github.com/aekam27/orbit-notch/releases/tag/v3.8) includes the source for the downloadable app.
+You can use, study, modify, and share Orbit. If you distribute a modified version, keep the notices, mark your changes, license it under GPLv3, and provide the corresponding source as the license requires. Orbit comes without warranty. The [release page](https://github.com/aekam27/orbit-notch/releases/tag/v4.0) includes the source for the downloadable app.
