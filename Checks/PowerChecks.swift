@@ -47,6 +47,16 @@ import IOKit.ps
         source[kIOPSTimeToEmptyKey] = 41
         source[kIOPSTimeToFullChargeKey] = 85
         precondition(read()?.minutesLeft == nil && read()?.detail == "About 1 hr 25 min to full")
+        controller = [
+            "ExternalConnected": false, "AppleRawExternalConnected": false, "IsCharging": false,
+            "UpdateTime": now.timeIntervalSince1970 - 1,
+        ]
+        precondition(read()?.caption == "On battery" && read()?.estimate == nil)
+        controller["AppleRawExternalConnected"] = true
+        precondition(read()?.plugged == true)
+        controller["AppleRawExternalConnected"] = false
+        controller["UpdateTime"] = now.timeIntervalSince1970 - 60
+        precondition(read()?.plugged == true)
         controller = ["ExternalConnected": true, "IsCharging": true, "AvgTimeToFull": 81, "TimeRemaining": 41]
         precondition(read()?.detail == "About 1 hr 25 min to full")
         source[kIOPSTimeToFullChargeKey] = nil
@@ -88,6 +98,7 @@ import IOKit.ps
 
     static func main() {
         checkEstimates()
+        checkMagSafe()
         func reading(_ level: Int, plugged: Bool = false) -> Battery {
             Battery(level: level, plugged: plugged, charging: plugged, present: true)
         }
@@ -163,5 +174,79 @@ import IOKit.ps
         precondition(launched.sample(reading(18)) == nil)
         precondition(launched.sample(reading(10)) == 10)
         print("Battery marks, recharge, sleep jumps, repeated readings, missing data and low startup passed")
+    }
+
+    static func checkMagSafe() {
+        typealias Change = ChargingPorts.Change
+        for usb in [ChargingPort.leftFront, .leftRear, .right] {
+            for primary in [ChargingPort.magSafe, usb] {
+                var route = ChargingPorts()
+                var both: ChargingPorts.Snapshot = [
+                    .magSafe: .init(connected: true, plugs: 3, supplying: primary == .magSafe),
+                    usb: .init(connected: true, plugs: 4, supplying: primary == usb),
+                ]
+                var dock = both
+                dock[.magSafe] = .init(connected: false, plugs: 4)
+                dock[usb]?.supplying = true
+                func sample(_ ports: ChargingPorts.Snapshot, ac: Bool = true) -> Change? {
+                    route.observe(plugged: ac, ports: ports, preference: .automatic)
+                }
+                // Launch with both cables, and ignore a missing read during negotiation.
+                precondition(sample(both) == nil && sample([:]) == nil)
+                precondition(sample(dock) == Change(port: .magSafe, connected: false, magSafeOnly: true))
+                precondition(sample(dock) == nil && route.last == usb)
+                both[.magSafe] = .init(connected: true, plugs: 5, supplying: primary == .magSafe)
+                precondition(sample(both) == Change(port: .magSafe, connected: true, magSafeOnly: true))
+                precondition(sample(both) == nil)
+                precondition(sample(dock) == Change(port: .magSafe, connected: false, magSafeOnly: true))
+                precondition(sample([:], ac: false) == Change(port: usb, connected: false))
+                precondition(sample([:], ac: false) == nil)
+            }
+        }
+        var route = ChargingPorts()
+        var data: ChargingPorts.Snapshot = [
+            .magSafe: .init(connected: true, plugs: 5, supplying: true),
+            .right: .init(connected: false, plugs: 0),
+        ]
+        precondition(route.observe(plugged: true, ports: data, preference: .automatic) == nil)
+        data[.right] = .init(connected: true, plugs: 1)
+        precondition(route.observe(plugged: true, ports: data, preference: .automatic) == nil)
+        // The controller loses its contract, then the contact opens, then
+        // the power notification arrives. The USB-C accessory is data-only.
+        data[.magSafe]?.supplying = false
+        precondition(route.observe(plugged: true, ports: data, preference: .automatic) == nil)
+        data[.magSafe] = .init(connected: false, plugs: 6)
+        precondition(route.observe(plugged: true, ports: data, preference: .automatic) == nil)
+        precondition(
+            route.observe(plugged: false, ports: data, preference: .automatic)
+                == Change(port: .magSafe, connected: false))
+        precondition(route.observe(plugged: false, ports: data, preference: .automatic) == nil)
+        data[.right]?.supplying = true
+        precondition(
+            route.observe(plugged: true, ports: data, preference: .automatic)
+                == Change(port: .right, connected: true))
+        data[.magSafe] = .init(connected: true, plugs: 7)
+        precondition(route.observe(plugged: true, ports: data, preference: .disabled)?.port == .disabled)
+        data[.magSafe] = .init(connected: false, plugs: 8)
+        precondition(route.observe(plugged: true, ports: data, preference: .leftFront)?.port == .leftFront)
+        // A power-only charger can have no USB data link. Its new power
+        // contract can arrive a sample later than the mechanical unplug.
+        let mag: ChargingPorts.Snapshot = [.magSafe: .init(connected: true, plugs: 1, supplying: true)]
+        let pending: ChargingPorts.Snapshot = [
+            .magSafe: .init(connected: false, plugs: 2), .right: .init(connected: false, plugs: 6),
+        ]
+        for handoff in [true, false] {
+            var fast = ChargingPorts()
+            precondition(fast.observe(plugged: true, ports: mag, preference: .automatic) == nil)
+            precondition(fast.observe(plugged: true, ports: pending, preference: .automatic) == nil)
+            var final = pending
+            final[.right]?.supplying = handoff
+            let out = fast.observe(plugged: handoff, ports: final, preference: .automatic)
+            precondition(out == Change(port: .magSafe, connected: false, magSafeOnly: handoff))
+            precondition(fast.observe(plugged: handoff, ports: final, preference: .automatic) == nil)
+            if handoff { precondition(fast.path(connected: false, preference: .automatic) == .right) }
+        }
+        print(
+            "MagSafe with USB-C power, standby charger, data accessories, duplicate signals and overrides passed")
     }
 }

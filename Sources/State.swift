@@ -93,6 +93,17 @@ struct Battery: Equatable {
         let level = Int((100 * Double(min(capacity, current)) / Double(capacity)).rounded())
         let plugged = state == kIOPSACPowerValue
         let charging = source[kIOPSIsChargingKey] as? Bool == true
+        // A USB accessory can remain visible while IOPS still has its old AC
+        // sample. Only a fresh, unambiguous controller disconnect overrides it.
+        // A charge pause alone (including at 100%) is never an unplug.
+        if plugged, controller["ExternalConnected"] as? Bool == false,
+            controller["AppleRawExternalConnected"] as? Bool == false,
+            controller["IsCharging"] as? Bool == false,
+            let updated = controller["UpdateTime"] as? NSNumber,
+            (-1...5).contains(now.timeIntervalSince1970 - updated.doubleValue)
+        {
+            return Battery(level: level, present: true)
+        }
         var result = Battery(
             level: level, plugged: plugged, charging: plugged && charging && level < 100, present: true)
         guard (!plugged && !charging && level > 0) || result.charging else { return result }
@@ -178,19 +189,23 @@ struct BatterySteps {
 }
 
 final class PowerMonitor {
-    private var source: CFRunLoopSource?
+    private var sources = [CFRunLoopSource]()
     private var detailsTimer: Timer?
     var changed: ((Battery) -> Void)?
     init() {
         let pointer = Unmanaged.passUnretained(self).toOpaque()
-        if let source = IOPSNotificationCreateRunLoopSource(
-            { context in
-                guard let context else { return }
-                let monitor = Unmanaged<PowerMonitor>.fromOpaque(context).takeUnretainedValue()
-                monitor.changed?(.read())
-            }, pointer)?.takeRetainedValue()
-        {
-            self.source = source
+        let callback: IOPowerSourceCallbackType = { context in
+            guard let context else { return }
+            let monitor = Unmanaged<PowerMonitor>.fromOpaque(context).takeUnretainedValue()
+            monitor.changed?(.read())
+        }
+        // Subscribe to actual AC transitions as well as estimate changes.
+        // A full or paused battery can have the same estimate on both sides.
+        sources = [
+            IOPSNotificationCreateRunLoopSource(callback, pointer)?.takeRetainedValue(),
+            IOPSCreateLimitedPowerNotification(callback, pointer)?.takeRetainedValue(),
+        ].compactMap { $0 }
+        for source in sources {
             CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         }
     }
@@ -211,7 +226,7 @@ final class PowerMonitor {
     }
     deinit {
         detailsTimer?.invalidate()
-        if let source { CFRunLoopSourceInvalidate(source) }
+        for source in sources { CFRunLoopSourceInvalidate(source) }
     }
 }
 
@@ -223,6 +238,7 @@ enum DisplayCue: String, CaseIterable, Equatable {
 
 enum Flash: Equatable {
     case power
+    case magSafe(Bool)
     case reserve(Int)
     case output(String)
     case files(Int)
@@ -231,21 +247,27 @@ enum Flash: Equatable {
     case task(Bool)
     case previewPower(Bool)
     case previewTrack, previewWork
+    var powerChange: Bool {
+        switch self {
+        case .power, .magSafe: return true
+        default: return false
+        }
+    }
     var powerDetails: Bool {
         switch self {
-        case .power, .previewPower, .reserve: return true
-        default: return false
+        case .previewPower, .reserve: return true
+        default: return powerChange
         }
     }
     var tall: Bool {
         switch self {
-        case .power, .previewPower, .reserve, .link: return true
-        default: return false
+        case .link: return true
+        default: return powerDetails
         }
     }
     var wing: CGFloat {
         switch self {
-        case .power, .previewPower: return 93
+        case .power, .previewPower, .magSafe: return 93
         case .reserve: return 101
         case .link: return 103
         case .previewTrack: return 48

@@ -125,6 +125,8 @@ final class Surface: NSView, NSDraggingSource {
     private var ornament: CALayer?
     private var animationFace: Face?
     private var animationTint: Ink?
+    private var animationScene: Landscape?
+    private var musicDecoration: CALayer?
     private var metering = false
     private var sleeveLight: CALayer?
 
@@ -174,13 +176,19 @@ final class Surface: NSView, NSDraggingSource {
         let show =
             !transitioning && !ui.reducedMotion
             && ((face == .playing && ui.player?.playing != false && !ui.awaitingLevels) || face == .coding)
-        let tint: Ink = face == .coding ? Motion.ice : (ui.player?.cover?.accent ?? .white)
+        let tint: Ink = face == .coding ? ui.taskTint : (ui.player?.cover?.accent ?? .white)
         let live = face == .playing && ui.bands != nil
-        if show && animationFace == face && animationTint == tint && ornament != nil && metering == live { return }
+        if show && animationFace == face && animationTint == tint && animationScene == ui.landscape
+            && ornament != nil && metering == live
+        {
+            return
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         ornament?.removeFromSuperlayer()
+        musicDecoration?.removeFromSuperlayer()
+        musicDecoration = nil
         sleeveLight?.removeFromSuperlayer()
         sleeveLight = nil
         ornament = nil
@@ -193,7 +201,9 @@ final class Surface: NSView, NSDraggingSource {
         panel.frame = .at(right, bounds.midY, 56, 24)
         panel.contentsScale = window?.backingScaleFactor ?? 2
         let start = CACurrentMediaTime()
-        if face == .coding {
+        if !live, let badge = ui.seasonalBadge {
+            badge.activity(at: panel.bounds.center, for: face == .coding ? .coding : .music, on: panel)
+        } else if face == .coding {
             for col in 0..<11 {
                 for row in 0..<3 {
                     let dot = CALayer()
@@ -212,6 +222,14 @@ final class Surface: NSView, NSDraggingSource {
                 }
             }
         } else {
+            // The six measured columns remain independent of the themed artwork.
+            if let badge = ui.seasonalBadge {
+                let art = CALayer()
+                art.frame = panel.frame
+                badge.activity(at: art.bounds.center, for: .meter, on: art)
+                layer.addSublayer(art)
+                musicDecoration = art
+            }
             if live && ui.player?.cover != nil {
                 let light = CALayer()
                 let side = min(24, bounds.height - 7)
@@ -262,6 +280,7 @@ final class Surface: NSView, NSDraggingSource {
         metering = live
         animationFace = face
         animationTint = tint
+        animationScene = ui.landscape
         ui.composited = true
         needsDisplay = true
     }

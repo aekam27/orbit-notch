@@ -24,6 +24,9 @@ final class Interface {
     var landscape: Landscape { appearance.scene(on: day) }
     var sceneStart = Date.distantPast
     var accent: Ink { landscape.palette.accent }
+    var effectAccent: Ink? { landscape == .classic ? nil : accent }
+    var taskTint: Ink { effectAccent ?? Motion.ice }
+    var seasonalBadge: SeasonalBadge? { reducedMotion ? nil : SeasonalBadge(landscape) }
     var power = Battery()
     var batterySteps = BatterySteps()
     var audio = SoundLevel() {
@@ -288,6 +291,8 @@ final class Interface {
         let r = size.width - l
         let y = size.height / 2
         let time = reducedMotion ? 0.44 : now.timeIntervalSinceReferenceDate
+        let badge = seasonalBadge
+        let age = elapsed(now)
         switch face {
         case .hidden, .open, .record, .scope: break
         case .idle:
@@ -298,7 +303,11 @@ final class Interface {
             Motion.record(
                 player?.cover, icon: player?.icon, l, r, y, time,
                 growth: composited || reducedMotion ? 1 : now.timeIntervalSince(sleeveChanged) / 0.24,
-                drawBars: !composited && !paused && !awaitingLevels, bands: bands)
+                drawBars: !composited && !paused && !awaitingLevels && (bands != nil || badge == nil), bands: bands
+            )
+            if !composited && !paused && !awaitingLevels {
+                badge?.activity(at: Point(x: r, y: y), for: bands == nil ? .music : .meter, clock: time)
+            }
             if paused || awaitingLevels {
                 Paint.symbol(paused ? "pause.fill" : "music.note", r, y, 12, player?.cover?.accent ?? .white)
             }
@@ -312,34 +321,46 @@ final class Interface {
                     badge.x, badge.y, 7, .black, .bold)
             }
         case .flash(.previewTrack):
-            Motion.record(Motion.sample, icon: nil, l, r, y, time, growth: 1)
+            Motion.record(Motion.sample, icon: nil, l, r, y, time, growth: 1, drawBars: badge == nil)
+            badge?.activity(at: Point(x: r, y: y), for: .music, clock: time)
         case .coding, .flash(.previewWork):
-            Motion.code(l, r, y, time, drawDots: !composited)
+            Motion.code(l, r, y, time, drawDots: !composited && badge == nil, accent: taskTint)
+            if !composited { badge?.activity(at: Point(x: r, y: y), for: .coding, clock: time) }
         case .flash(.task(let finished)):
-            Motion.code(l, r, y, elapsed(now), finished: finished)
+            Motion.code(l, r, y, age, finished: finished, accent: taskTint)
+            badge?.burst(at: Point(x: r - 23, y: y), x: 12, y: 12, progress: age / 0.46, inward: !finished)
         case .flash(.link(let label, let glyph, let connected)):
-            Motion.connection(label, glyph, connected, size, elapsed(now))
+            Motion.connection(label, glyph, connected, size, elapsed(now), accent: effectAccent, badge: badge)
         case .flash(.previewPower(let on)):
-            Motion.power(Battery(level: 76, plugged: on, charging: on, present: true), size, elapsed(now))
+            Motion.power(
+                Battery(level: 76, plugged: on, charging: on, present: true), size, elapsed(now),
+                accent: effectAccent, badge: badge)
         case .shelf:
             Paint.symbol("tray.full.fill", l, y, 14, accent)
             Paint.pill(.at(r, y, 18, 18), .white)
             Paint.label(String(shelf.urls.count), r - 9, y, 18, 11, .bold, .black, .center)
         case .flash(.power):
-            Motion.power(power, size, elapsed(now))
+            Motion.power(power, size, elapsed(now), accent: effectAccent, badge: badge)
+        case .flash(.magSafe(let attached)):
+            Motion.power(power, size, elapsed(now), magSafe: attached, accent: effectAccent, badge: badge)
         case .flash(.reserve(let level)):
             let value = Battery(
                 level: level, plugged: false, charging: false, present: true,
                 minutesLeft: power.level == level ? power.minutesLeft : nil)
             Motion.reserve(value, size, elapsed(now), reducedMotion, next: batterySteps.next(below: level))
+            badge?.burst(
+                at: Point(x: 58, y: size.height / 2 - 1), x: 42, y: 33, progress: age / Motion.reservoirDuration)
         case .flash(.output(let device)):
+            badge?.burst(at: Point(x: l - 30, y: y), x: 15, y: 11, progress: age / 1.12)
             Paint.symbol("hifispeaker.fill", l - 30, y, 14, accent)
-            Paint.label("Output", l - 15, y, 62, 12, .semibold, accent)
+            Paint.label("Output", l - 10, y, 62, 12, .semibold, accent)
             Paint.label(device, r - 48, y, 96, 12, .medium, .white, .center, middle: true)
         case .flash(.files(let n)):
+            badge?.burst(at: Point(x: l, y: y), x: 30, y: 12, progress: age / 1.12, inward: true)
             Paint.symbol("tray.and.arrow.down.fill", l, y, 15, accent)
             Paint.label("\(n) added", r - 36, y, 72, 13, .semibold, .white, .center)
         case .flash(.notice(let s)):
+            badge?.burst(at: Point(x: r, y: y), x: 34, y: 11, progress: age / 1.12)
             Paint.label(s, l - 67, y, 134, 12, .semibold, .white, .center)
             Paint.symbol("info.circle", r, y, 14, .secondaryText)
         }
@@ -445,6 +466,7 @@ final class Interface {
         let age = max(0, now.timeIntervalSince(energyStart))
         let tint = Motion.energyTint(power)
         Motion.reservoir(power, Point(x: 67, y: top + 47), 39, age, still: reducedMotion)
+        seasonalBadge?.burst(at: Point(x: 67, y: top + 47), x: 48, y: 38, progress: age / Motion.reservoirDuration)
         let left: CGFloat = 128
         Paint.label(power.caption, left, top + 22, w - left - 34, 17, .semibold)
         let next = batterySteps.next(below: power.level)
@@ -523,6 +545,7 @@ final class Interface {
             let phase = ui.destination.map { $0.seconds * 0.52 } ?? ui.rotation(time)
             Motion.turntable(
                 disc, media.cover, frame, ui.reducedMotion ? 0 : phase, progress, ui.hovered == .visualizer)
+            ui.seasonalBadge?.groove(disc, 40, phase)
         }
         let x: CGFloat = 179
         let width = w - x - 29
@@ -565,7 +588,9 @@ final class Interface {
             Motion.platter(disc)
             playback(now) { ui, time in
                 let phase = ui.reducedMotion ? 0.48 : ui.rotation(time)
-                Motion.reflections(disc, phase: ui.destination.map { $0.seconds * 0.22 } ?? phase)
+                let turn = ui.destination.map { $0.seconds * 0.22 } ?? phase
+                Motion.reflections(disc, phase: turn)
+                ui.seasonalBadge?.groove(disc, 36, turn)
             }
             foreground(now) { _, _ in Motion.sleeve(center, disc: disc, cover: art) }
         } else {

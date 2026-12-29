@@ -67,7 +67,7 @@ extension Orbit {
         popup(menu)
     }
     private func chargingMenu(_ menu: NSMenu) {
-        let parent = item(menu, "Charging Lightning")
+        let parent = item(menu, "Charging Animation")
         let choices = NSMenu()
         parent.isEnabled = true
         parent.submenu = choices
@@ -163,7 +163,7 @@ extension Orbit {
     }
     private func applyAppearance() {
         ui.appearance.write()
-        effects.landscape = ui.landscape
+        syncAppearance()
         expand(grace: 2.5, page: .today)
     }
 

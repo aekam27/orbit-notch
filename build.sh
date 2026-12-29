@@ -35,7 +35,7 @@ compiler=(xcrun swiftc -target arm64-apple-macosx14.2 -swift-version 5
 optimized=(-O)
 sessions=(Sources/{SessionFiles,TaskSignals}.swift)
 audio=(Sources/{Spectrum,MusicIdentity,MusicTap}.swift)
-artwork=(Sources/{State,MusicIdentity,Music,Canvas,Motion,Spectrum}.swift)
+artwork=(Sources/{State,MusicIdentity,Music,Canvas,Motion,Spectrum,Season,SeasonArt,SeasonStage,SeasonalBadge}.swift)
 
 run_check() {
     local name="$1"
@@ -75,7 +75,7 @@ run_check power Sources/{State,ChargingPort}.swift Checks/PowerChecks.swift
 run_check display Sources/{State,DisplayEvents}.swift Checks/DisplayChecks.swift
 "${compiler[@]}" "${optimized[@]}" Sources/{State,ChargingPort,Prism}.swift Checks/PrismChecks.swift -o "$scratch/prism"
 "$scratch/prism" Sources/Prism.metal
-"${compiler[@]}" "${audio[@]}" Sources/{State,Audio,Music,Canvas,Interface,Motion,Instruments,DisplayMotion,DisplayEvents,ChargingPort,Bolt,Season,Landscape}.swift Checks/{SeasonChecks,main}.swift -o "$scratch/layout"
+"${compiler[@]}" "${audio[@]}" Sources/{State,Audio,Music,Canvas,Interface,Motion,Instruments,DisplayMotion,DisplayEvents,ChargingPort,Bolt,Season,Landscape,SeasonArt,SeasonStage,SeasonalCharge,SeasonalDisplay,SeasonalBadge}.swift Checks/{SeasonChecks,main}.swift -o "$scratch/layout"
 "$scratch/layout" "$scratch"
 if [[ "$mode" == check ]]; then
     "${compiler[@]}" -typecheck Sources/*.swift

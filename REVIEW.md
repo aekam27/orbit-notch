@@ -1,4 +1,22 @@
-# Orbit Notch 4.0.1 · Build 21
+# Orbit Notch 4.0.4 · Build 24
+
+Seasonal scenes take separate paths for charging, wake and login. Only Classic uses the original lightning, aurora and edge lights. All three effects share one temporary, click-through overlay. The compact music and Codex loops stay on the compositor. The live meter still updates six independent bars. Alert artwork stops with its card animation, and Reduce Motion skips the added effects.
+
+The scene checks cover startup, mid-animation and teardown, the camera destination, distinct artwork, compact activity bounds, accessible hit targets and Reduce Motion. The desktop checks exercise the player, paused states and alerts with simulated events.
+
+## 4.0.3 · Build 23
+
+[SeasonalCharge.swift](Sources/SeasonalCharge.swift) sends snow, petals, sun and leaves between the selected port and the notch. [SeasonArt.swift](Sources/SeasonArt.swift) paints the artwork once per gesture. Core Animation plays the same finite keyframes with or without Metal. Only Classic uses the electric bolt. The existing overlay, port detection, power cards and Reduce Motion setting apply to every appearance.
+
+The scene checks cover both directions at all four ports, distinct seasonal paths, individual motifs, timing at the camera and an empty overlay at the end. The Metal checks cover Classic charging and every lid-opening appearance.
+
+## 4.0.2 · Build 22
+
+The power monitor listens for both changes in the power source and updates to the battery estimate. On external power with **Show power changes** enabled, a 400 ms timer reads the MagSafe contact while the desktop is awake and unlocked. A contact change prompts a fresh reading after 180 ms and one more after negotiation. The controller identifies the active supply independently of the connector that moved. Repeated readings are silent.
+
+The desktop checks simulate a USB-C accessory staying connected during a switch to battery, as well as a powered dock keeping the Mac on AC. The graphics checks compare distinct frames for all eleven appearances and verify both ends of the charging path. Core Animation uses the same color and motion settings as Metal.
+
+## 4.0.1 · Build 21
 
 Build 21 combines the 4.0 appearance changes with the 3.8.4 improvements to audio, power estimates, accessibility, file drops and background activity. The focus timer and its completion alert remain removed. The Today card and the battery gauge now share a display link which stops after each animation. Classic needs no scene frames.
 
@@ -45,7 +63,7 @@ The review found no outstanding critical issue in the paths checked. The source 
 | Where do the wave and timeline come from? | `Spectrum.swift`, `Instruments.swift`, `Music.swift` | Six filter bands feed 80 history slots. A seek checks track identity and duration before one position write. |
 | Where is the drawing cost? | `Surface.swift`, `Interface.swift`, `Canvas.swift`, `Motion.swift` | The compact player changes six layers. Both expanded views separate changing artwork and live levels from fixed controls and foreground text. |
 | Why did the edges light up? | `Orbit.observeDisplays`, `DesktopArrival`, `Orbit.scheduleArrival`, `DisplayMotion.edgePath` | An awake unlock queues one edge sweep. Either wake order selects the lid effect. |
-| What controls screen-wide effects? | `Lightning.swift`, `Prism.swift`, `Prism.metal`, `Bolt.swift`, `DisplayMotion.swift` | A temporary click-through panel runs one effect. It tears down after the effect. The vector renderer covers unavailable Metal. |
+| What controls screen-wide effects? | `Lightning.swift`, `Prism.swift`, `Prism.metal`, `Bolt.swift`, `SeasonalCharge.swift`, `SeasonArt.swift`, `DisplayMotion.swift` | A temporary click-through panel runs one effect. It tears down after the effect. The vector renderer covers unavailable Metal. |
 | Which system assumptions may change? | `WindowCompatibility.swift`, `FullScreen.swift`, `DisplayEvents.swift`, `ChargingPort.swift` | Window symbols, Space types, the hinge sensor and connector layout are all compatibility boundaries. |
 | What can touch local data? | `SessionFiles.swift`, `TaskSignals.swift`, `Shelf in State.swift`, `Accessories.swift` | Bounded session reads, five shelf URLs, paired accessories and in-memory state only. |
 | What can launch an app or change a setting? | `Transport.swift`, `Orbit.openPlayer`, `OrbitMenus.swift`, `Login.swift` | Commands and menu actions are fixed. Only the verified Music application can be launched from a closed state by the player control. |

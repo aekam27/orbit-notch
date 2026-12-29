@@ -38,13 +38,23 @@ struct ChargingPorts {
         let connected: Bool
         let plugs: Int?
         var supplying = false
+
+        var attached: Bool { connected || supplying }
+    }
+    struct Change: Equatable {
+        let port: ChargingPort
+        let connected: Bool
+        // The connector moved while the Mac stayed on external power.
+        var magSafeOnly = false
     }
     typealias Snapshot = [ChargingPort: Reading]
     private var baseline: Snapshot = [:]
+    private var onAC: Bool?
+    private var hasPowerContract = false
     private(set) var last: ChargingPort?
     private(set) var cable: ChargingPort?
 
-    static func snapshot() -> Snapshot {
+    static func snapshot(expectAC: Bool = false) -> Snapshot {
         var iterator: io_iterator_t = 0
         guard
             IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("AppleHPMInterface"), &iterator)
@@ -88,8 +98,7 @@ struct ChargingPorts {
             } else {
                 continue
             }
-            let active =
-                (value("ConnectionActive") as? Bool == true) || ((value("PlugOrientation") as? Int ?? 0) > 0)
+            guard let active = contact(port) else { continue }
             ports[side] = Reading(connected: active, plugs: value("Plug Event Count") as? Int)
         }
         // A power-only cable can charge while ConnectionActive remains false.
@@ -101,13 +110,28 @@ struct ChargingPorts {
                 IORegistryEntryCreateCFProperty(battery, name as CFString, kCFAllocatorDefault, 0)?
                     .takeRetainedValue()
             }
-            if property("ExternalConnected") as? Bool == true,
+            let external = property("ExternalConnected") as? Bool
+            // The controller sometimes reports a genuine loss of AC before
+            // IOPS. Wait for that notification instead of announcing a handoff.
+            if expectAC && external == false { return [:] }
+            if external == true,
                 let contracts = property("PortControllerInfo") as? [[String: Any]]
             {
                 markSource(contracts, in: &ports)
             }
         }
         return ports
+    }
+
+    // A missing property during power negotiation is not a disconnect.
+    static func contact(_ port: io_service_t) -> Bool? {
+        func value(_ key: String) -> Any? {
+            IORegistryEntryCreateCFProperty(port, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
+        }
+        let active = value("ConnectionActive") as? Bool
+        if active == true { return true }
+        if let orientation = value("PlugOrientation") as? Int { return orientation > 0 }
+        return active
     }
 
     static func markSource(_ controllers: [[String: Any]], in ports: inout Snapshot) {
@@ -141,15 +165,63 @@ struct ChargingPorts {
         return nil
     }
 
-    mutating func observe(plugged: Bool, ports: Snapshot = Self.snapshot(), preference: ChargingPort = .preference)
-    {
-        if plugged {
-            if let jack = Self.detect(ports, since: baseline) { last = jack }
-            cable = preference == .automatic || preference == .disabled ? (last ?? .magSafe) : preference
+    @discardableResult
+    mutating func observe(
+        plugged: Bool, ports: Snapshot = Self.snapshot(), preference: ChargingPort = .preference
+    ) -> Change? {
+        let previous = onAC
+        let wasAttached = baseline[.magSafe]?.attached
+        let attached = ports[.magSafe]?.attached
+        let source = ports.first { $0.value.supplying }?.key
+        if previous != true { hasPowerContract = false }
+        if plugged && source != nil { hasPowerContract = true }
+        // The port can open before the replacement USB-C contract is published.
+        // Once this Mac has reported a contract, a data connection alone cannot
+        // prove a handoff. Wait for the new supplier or the switch to battery.
+        if previous == true, plugged, wasAttached == true, attached == false,
+            source == nil, hasPowerContract || !ports.values.contains(where: { $0.connected })
+        {
+            return nil
         }
-        // The USB power contract disappears before the unplug notification.
-        // Keep the original route even when another dock is still attached.
-        baseline = ports
+        defer {
+            onAC = plugged
+            // Keep the last good contact through a partial registry read.
+            if previous == plugged { baseline.merge(ports) { _, new in new } } else { baseline = ports }
+        }
+        guard plugged else {
+            // Power contracts disappear before the AC notification. Keep the latched route.
+            guard previous == true else { return nil }
+            return Change(port: path(connected: false, preference: preference), connected: false)
+        }
+
+        let automatic = preference == .automatic || preference == .disabled
+        if previous != true {
+            if let jack = Self.detect(ports, since: baseline) { last = jack }
+            cable = automatic ? (last ?? .magSafe) : preference
+            guard previous != nil else { return nil }
+            return Change(port: path(connected: true, preference: preference), connected: true)
+        }
+
+        // A USB data device coming or going must never steal the return path.
+        // Only a confirmed power source or a MagSafe edge may change it on AC.
+        if let source, source != last {
+            last = source
+            cable = automatic ? source : preference
+        }
+        guard let wasAttached, let attached, wasAttached != attached else { return nil }
+        if source == nil {
+            if attached {
+                last = .magSafe
+            } else {
+                let remaining = ports.filter { $0.key != .magSafe && $0.value.connected }
+                if remaining.count == 1 { last = remaining.keys.first }
+            }
+            if automatic { cable = last }
+        }
+        // Use the connector that moved for this animation, even if a different
+        // controller won the power election both before and after the change.
+        return Change(
+            port: preference == .automatic ? .magSafe : preference, connected: attached, magSafeOnly: true)
     }
 
     func path(connected: Bool, preference: ChargingPort = .preference) -> ChargingPort {
@@ -162,4 +234,73 @@ struct ChargingPorts {
         let pref = ChargingPort.preference
         return pref == .automatic ? (last ?? .magSafe) : pref
     }
+
+    mutating func forgetContact() {
+        baseline[.magSafe] = nil
+    }
+}
+
+// IOPS can stay silent when two adapters are attached. While on AC, read
+// just the MagSafe contact on a cached service. A physical edge is the only
+// reason to fetch a new power/port snapshot between IOPS notifications.
+final class MagSafeMonitor {
+    var changed: (() -> Void)?
+    private var service: io_service_t = 0
+    private var timer: Timer?
+    private var settle: DispatchWorkItem?
+
+    func follow(_ enabled: Bool) {
+        guard enabled else {
+            timer?.invalidate()
+            timer = nil
+            settle?.cancel()
+            settle = nil
+            if service != 0 { IOObjectRelease(service) }
+            service = 0
+            return
+        }
+        guard timer == nil else { return }
+        var iterator: io_iterator_t = 0
+        guard
+            IOServiceGetMatchingServices(
+                kIOMainPortDefault, IOServiceMatching("AppleHPMInterface"), &iterator) == KERN_SUCCESS
+        else { return }
+        defer { IOObjectRelease(iterator) }
+        while case let port = IOIteratorNext(iterator), port != 0 {
+            let type =
+                IORegistryEntryCreateCFProperty(
+                    port, "PortTypeDescription" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
+                as? String
+            guard type?.hasPrefix("MagSafe") == true else {
+                IOObjectRelease(port)
+                continue
+            }
+            service = port
+            var last = ChargingPorts.contact(port)
+            let timer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
+                guard let self, let current = ChargingPorts.contact(self.service), current != last else { return }
+                last = current
+                // Give the power controller and IOPS a chance to finish the handoff.
+                self.settle?.cancel()
+                let job = DispatchWorkItem { [weak self] in
+                    guard let self else { return }
+                    self.changed?()
+                    // The original contract can outlive the mechanical contact.
+                    // Reconcile once after negotiation, even without another IOPS event.
+                    guard self.timer != nil else { return }
+                    let retry = DispatchWorkItem { [weak self] in self?.changed?() }
+                    self.settle = retry
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: retry)
+                }
+                self.settle = job
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: job)
+            }
+            timer.tolerance = 0.06
+            self.timer = timer
+            RunLoop.main.add(timer, forMode: .common)
+            return
+        }
+    }
+
+    deinit { follow(false) }
 }

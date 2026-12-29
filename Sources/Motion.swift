@@ -160,11 +160,14 @@ enum Motion {
     }
 
     // Two halves of the connector mechanically meet. The light front then crosses the cells.
-    static func power(_ status: Battery, _ size: CGSize, _ t: Double) {
+    static func power(
+        _ status: Battery, _ size: CGSize, _ t: Double, magSafe: Bool? = nil, accent: Ink? = nil,
+        badge: SeasonalBadge? = nil
+    ) {
         let w = size.width
         let y = (size.height - 48) / 2 + 2
-        let incoming = status.plugged
-        let tint: Ink = incoming ? green : amber
+        let incoming = magSafe ?? status.plugged
+        let tint = accent ?? (incoming ? green : amber)
         let join = incoming ? smooth(t / 0.48) : 1 - smooth(t / 0.43)
         let flare = exp(-pow((t - 0.48) * 4.9, 2))
         let center: CGFloat = 57
@@ -188,7 +191,9 @@ enum Motion {
         if flare > 0.02 { glow(Point(x: center, y: y), 19, .white, flare * 0.8) }
         // A short burst at the contact point, followed by a pulse along the cable.
         let elapsed = (t - (incoming ? 0.36 : 0.12)) / 0.78
-        if elapsed > 0 && elapsed < 1 {
+        if let badge {
+            badge.burst(at: Point(x: center, y: y), x: 35, y: 12, progress: elapsed, inward: incoming)
+        } else if elapsed > 0 && elapsed < 1 {
             for i in 0..<10 {
                 let a = Double(i) * 2.39996
                 let s = 1 - pow(1 - elapsed, 3)
@@ -211,7 +216,13 @@ enum Motion {
         Paint.battery(w - 29, y, status)
         let low = size.height - 26
         let base: CGFloat
-        if let estimate = status.estimate {
+        if let magSafe {
+            base = 184
+            let title = magSafe ? "MagSafe connected" : "MagSafe removed"
+            Paint.label(title, 27, low - 7, 150, 14, .semibold)
+            let detail = !magSafe && status.charging ? "Charging via USB-C" : status.caption
+            Paint.label(detail, 27, low + 10, 150, 11.5, .regular, .secondaryText)
+        } else if let estimate = status.estimate {
             base = 184
             Paint.label(status.caption, 27, low - 7, 150, 14, .semibold)
             Paint.label(estimate, 27, low + 10, 150, 11.5, .regular, .secondaryText)
@@ -235,38 +246,45 @@ enum Motion {
         }
     }
 
-    static func connection(_ name: String, _ symbol: String, _ connected: Bool, _ size: CGSize, _ t: Double) {
+    static func connection(
+        _ name: String, _ symbol: String, _ connected: Bool, _ size: CGSize, _ t: Double, accent: Ink? = nil,
+        badge: SeasonalBadge? = nil
+    ) {
         let w = size.width
         let y = (size.height - 48) / 2 + 2
-        let tint: Ink = connected ? blue : Ink(hex: 0xb1b5c2)
+        let tint = connected ? (accent ?? blue) : Ink(hex: 0xb1b5c2)
         let x: CGFloat = 47
         let ease = 1 - exp(-5 * t) * cos(10 * t)
         let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) == nil ? "headphones" : symbol
         let lift = connected ? (1 - ease) * 8 : smooth(t / 0.7) * 2
         glow(.init(x: x, y: y), 47, tint, 0.22)
         Paint.symbol(icon, x, y + lift, 18, tint, .medium)
-        for i in 0..<3 {
-            let step = (t * 0.97 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
-            let phase = connected ? step : 1 - step
-            let path = NSBezierPath()
-            path.appendArc(
-                withCenter: .init(x: x, y: y), radius: 17 + phase * 17, startAngle: -33, endAngle: 33,
-                clockwise: false)
-            path.lineWidth = 1.5
-            path.lineCapStyle = .round
-            tint.withAlphaComponent(0.94 * sin(Double.pi * phase)).setStroke()
-            path.stroke()
-        }
-        // A point of light follows each elliptical link during pairing.
-        if t < 1.6 {
-            let progress = smooth(t / 1.6)
-            for i in 0...1 {
-                let angle = (connected ? 1 - progress : progress) * 5.6 + Double(i) * Double.pi
-                let reach = connected ? 1 - progress : progress
-                let p = Point(x: x + cos(angle) * (16 + reach * 18), y: y + sin(angle) * (10 + reach * 4))
-                let f = sin(progress * .pi)
-                glow(p, 9, tint, 0.7 * f)
-                Paint.pill(.at(p.x, p.y, 3, 3), Ink(white: 1, alpha: f))
+        if let badge {
+            badge.burst(at: Point(x: x, y: y), x: 34, y: 13, progress: t / 1.46, inward: connected)
+        } else {
+            for i in 0..<3 {
+                let step = (t * 0.97 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
+                let phase = connected ? step : 1 - step
+                let path = NSBezierPath()
+                path.appendArc(
+                    withCenter: .init(x: x, y: y), radius: 17 + phase * 17, startAngle: -33, endAngle: 33,
+                    clockwise: false)
+                path.lineWidth = 1.5
+                path.lineCapStyle = .round
+                tint.withAlphaComponent(0.94 * sin(Double.pi * phase)).setStroke()
+                path.stroke()
+            }
+            // A point of light follows each elliptical link during pairing.
+            if t < 1.6 {
+                let progress = smooth(t / 1.6)
+                for i in 0...1 {
+                    let angle = (connected ? 1 - progress : progress) * 5.6 + Double(i) * Double.pi
+                    let reach = connected ? 1 - progress : progress
+                    let p = Point(x: x + cos(angle) * (16 + reach * 18), y: y + sin(angle) * (10 + reach * 4))
+                    let f = sin(progress * .pi)
+                    glow(p, 9, tint, 0.7 * f)
+                    Paint.pill(.at(p.x, p.y, 3, 3), Ink(white: 1, alpha: f))
+                }
             }
         }
         let cx = w - 50
@@ -295,9 +313,10 @@ enum Motion {
 
     // Paired brackets surround a travelling matrix of points while a local Codex turn is active.
     static func code(
-        _ left: CGFloat, _ right: CGFloat, _ y: CGFloat, _ t: Double, finished: Bool? = nil, drawDots: Bool = true
+        _ left: CGFloat, _ right: CGFloat, _ y: CGFloat, _ t: Double, finished: Bool? = nil, drawDots: Bool = true,
+        accent: Ink = ice
     ) {
-        let tint: Ink = finished == false ? .secondaryText : ice
+        let tint: Ink = finished == false ? .secondaryText : accent
         let x = left - 23
         let shift = finished == nil ? (1 + sin(t * 3.6)) * 0.65 : 0
         for d: CGFloat in [-1, 1] {

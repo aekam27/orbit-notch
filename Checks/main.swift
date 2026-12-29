@@ -101,6 +101,28 @@ for (scene, stamp) in samples {
         }
     }
 }
+// A device or output change moves the seasonal artwork without moving its
+// hit target. With Reduce Motion even an early redraw must match the last.
+ui.appearance.pinned = .winter
+for face: Face in [
+    .flash(.output("Studio Display")), .flash(.files(2)), .flash(.task(true)),
+    .flash(.reserve(20)), .flash(.link("Headphones", "headphones", true)),
+] {
+    func sample(_ t: Double) -> Data {
+        ui.activityStart = now.addingTimeInterval(-t)
+        preview("Activity", face)
+        return try! Data(contentsOf: dir.appendingPathComponent("Activity.png"))
+    }
+    ui.reducedMotion = false
+    let early = sample(0.21)
+    let controls = ui.hits
+    precondition(early != sample(1.9))
+    precondition(ui.hits.map(\.rect) == controls.map(\.rect) && ui.hits.map(\.action) == controls.map(\.action))
+    ui.reducedMotion = true
+    precondition(sample(0.21) == sample(1.9))
+}
+ui.reducedMotion = false
+print("Seasonal status cards, stable controls and Reduce Motion passed")
 ui.appearance = Appearance()
 ui.sceneStart = .distantPast
 ui.activityStart = now
@@ -142,6 +164,10 @@ ui.activityStart = now.addingTimeInterval(-1.02)
 preview("Power", .flash(.power))
 preview("Plug", .flash(.previewPower(true)))
 preview("Unplug", .flash(.previewPower(false)))
+ui.power = Battery(level: 76, plugged: true, charging: true, present: true)
+preview("MagSafeRemoved", .flash(.magSafe(false)))
+preview("MagSafeConnected", .flash(.magSafe(true)))
+ui.power = Battery(level: 100, plugged: true, present: true)
 for mark in BatterySteps.marks { preview("Alert-\(mark)", .flash(.reserve(mark))) }
 ui.page = .energy
 ui.energyStart = now.addingTimeInterval(-2)
